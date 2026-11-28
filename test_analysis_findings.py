@@ -119,6 +119,23 @@ class HiddenNameTests(Workspace):
                 path = fixtures.pptx(self.tmp / "deck.pptx", raw={"ppt/slides/slide1.xml": self.slide(extra=shape)})
                 self.assertNamed(path, "도형 이름·대체 텍스트")
 
+    def test_diagrams_and_charts_of_a_document_and_a_workbook_are_read(self):
+        chart = f"<c:chartSpace><c:v>{NAME}</c:v></c:chartSpace>"
+        doc = fixtures.docx(self.tmp / "doc.docx", "<w:p><w:r><w:t>본문</w:t></w:r></w:p>")
+        import zipfile
+        with zipfile.ZipFile(doc, "a") as z:
+            z.writestr("word/diagrams/data1.xml", fixtures.with_namespaces(f"<dgm><a:t>{NAME}</a:t></dgm>"))
+            z.writestr("word/charts/chart1.xml", fixtures.with_namespaces(chart))
+        hits = " ".join(self.findings(doc))
+        self.assertIn("도식 1", hits)
+        self.assertIn("차트 1", hits)
+        book = fixtures.xlsx(self.tmp / "book.xlsx", {
+            "xl/worksheets/sheet1.xml": SHEET.format(cells='<c r="A1"><v>3</v></c>', tail=""),
+            "xl/drawings/drawing1.xml": f"<xdr><a:t>{NAME}</a:t></xdr>", "xl/charts/chart1.xml": chart})
+        hits = " ".join(self.findings(book))
+        self.assertIn("도형 1", hits)
+        self.assertIn("차트 1", hits)
+
     def test_a_document_picture_description_is_found(self):
         body = f'<w:p><w:r><w:t>본문</w:t></w:r><wp:docPr xmlns:wp="x" id="1" name="Picture 1" descr="{NAME} 전경"/></w:p>'
         self.assertNamed(fixtures.docx(self.tmp / "doc.docx", body), "도형 이름·대체 텍스트")
@@ -201,7 +218,7 @@ class ProposalGateTests(unittest.TestCase):
             self.assertIn("PROPOSAL_GATE_NOW", failures[0])
             self.assertEqual(self.gate.readiness(data, failures)[0], "BLOCKED")
 
-    def test_an_injected_clock_still_reports_a_passed_deadline_and_leaves_drafts_alone(self):
+    def test_an_injected_clock_still_reports_a_passed_deadline(self):
         data = self.audit()
         with mock.patch.dict(os.environ, {"PROPOSAL_GATE_NOW": "2199-01-01T00:00:00+00:00"}):
             self.assertTrue(any("deadline has passed" in f for f in self.gate.evaluate(data)))
@@ -249,7 +266,12 @@ class HookConsistencyTests(unittest.TestCase):
         self.assertDenied(["cp .env /tmp/x", "mv .env x", "cp .env .env.bak", "cp .env.example .env.local out/", "cat < .env",
                            "python - < .env", "cat .e*", "cat .en?", "head -1 ./.e[n]v", "git add -f .env", "git add --force config/.env.local",
                            "while read l; do echo $l; done < .env"])
+        self.assertDenied(["cp -t /tmp/x .env", "cat <.env", "sort < config/.env.local"])
         self.assertAllowed(["git add .env.example", "git add -f dist/out.bin", "cat < notes.txt", "diff <(sort a) <(sort b)"])
+
+    def test_text_that_only_mentions_the_secrets_file_is_not_a_read(self):
+        self.assertAllowed(['git commit -m "deny cat < .env in the hook"', 'grep -n "< .env" hook_guard_bash.py',
+                            "echo 'run: cat < .env' >> NOTES.md", 'git commit -m "rm -rf / is denied"'])
 
     def test_a_folder_emptied_or_reached_through_dot_dot_is_judged_as_that_folder(self):
         self.assertDenied([RM + "/home/u1/Desktop/*", RM + "/home/u1/Documents/..", RM + "/home/u1/proj/../..", RM + "/home/u1/proj/build/..", RM + "/tmp/x/../..", RM + "/etc/nginx/*",
@@ -356,6 +378,17 @@ class RendererLookupTests(unittest.TestCase):
             self.assertEqual(deck_check.find_soffice(), deck_check.WINDOWS_SOFFICE[0])
         with mock.patch.object(deck_check.shutil, "which", return_value=None), mock.patch.object(deck_check.os.path, "isfile", return_value=False):
             self.assertIsNone(deck_check.find_soffice())
+
+
+class ContainerPinTests(unittest.TestCase):
+    def test_the_base_image_is_pinned_by_digest_and_dependabot_raises_it(self):
+        docker = REPO / "Dockerfile"
+        if not docker.is_file():
+            self.skipTest("installed copy without the Dockerfile")
+        lines = [line for line in docker.read_text(encoding="utf-8").splitlines() if line.startswith("FROM ")]
+        self.assertEqual(len(lines), 1)
+        self.assertRegex(lines[0], r"^FROM python:3\.\d+-slim@sha256:[0-9a-f]{64}$")
+        self.assertIn("package-ecosystem: docker", (REPO / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
 
 
 class GitTimeoutTests(unittest.TestCase):

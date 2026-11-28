@@ -32,7 +32,7 @@ Fixed
   already did; before, they reported no renderer on a machine that had one.
 - `gate_replay.py` and `gate_mutation_probe.py` put a time limit on their `git` calls and stop with an error when it is reached.
 - `Dockerfile` pins the base image by digest; Dependabot raises it.
-  Tests for all of the above: `test_analysis_findings.py`.
+  Regression tests: `test_analysis_findings.py`.
 
 Changed
 - `trigger_eval_run.py`: a timed-out run of a should-trigger prompt is unmeasured, not a miss. The verdict is given only when the

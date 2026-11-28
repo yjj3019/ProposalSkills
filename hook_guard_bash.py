@@ -97,7 +97,6 @@ ENV_READERS = {"cat", "bat", "less", "more", "head", "tail", "grep", "egrep", "f
 # from its template and is how every project is set up; `cp .env /tmp/x` takes the secrets out.
 ENV_COPIERS = {"cp", "mv", "ln", "scp", "copy"}
 ENV_TEMPLATES = (".example", ".sample", ".template", ".dist", ".tpl")
-INPUT_REDIRECT = re.compile(r"(?<![<\d&])<\s*([^\s<>|;&()]+)")
 
 
 def is_env_secret(word: str) -> bool:
@@ -271,7 +270,8 @@ def other_denied(name: str, words: list[str]) -> str | None:
     broad = [t for t in targets if is_broad(t)]
     if name in ENV_READERS:
         read = args
-        if name in ENV_COPIERS and len(targets) > 1:
+        # With `-t DIR` every operand is a source.
+        if name in ENV_COPIERS and len(targets) > 1 and not any(w == "-t" or w.startswith("--target-directory") for w in args):
             read = [w for w in args if w != targets[-1]] + ([] if targets.count(targets[-1]) == 1 else [targets[-1]])
         if any(is_env_secret(word) for word in read):
             return "reading an environment secrets file through the shell"
@@ -345,8 +345,12 @@ def other_denied(name: str, words: list[str]) -> str | None:
 WINDOWS_PATH = re.compile(r"(?<![\w$%.])((?:[A-Za-z]:|%\w+%|\$env:\w+|\.{1,2})(?:\\[^\s\"';|&()<>]*)+)", re.I)
 
 
-def simple_commands(command: str) -> list[list[str]]:
-    """Split on unquoted control operators. A redirect and its target stay out of the command's words."""
+def simple_commands(command: str, inputs: list[str] | None = None) -> list[list[str]]:
+    """Split on unquoted control operators. A redirect and its target stay out of the command's words.
+
+    `inputs` collects the files read with `<`. They are taken here, after quoting is resolved, so the text
+    `"cat < .env"` inside a commit message is not a redirect.
+    """
     # POSIX quoting would read the backslashes of `C:\Windows` as escapes and merge them away.
     command = WINDOWS_PATH.sub(lambda m: m.group(1).replace("\\", "/"), command)
     lexer = shlex.shlex(command, posix=True, punctuation_chars=OPERATOR_CHARS)
@@ -357,11 +361,13 @@ def simple_commands(command: str) -> list[list[str]]:
     skip_next = False
     for token in lexer:
         if token in REDIRECTS:
-            skip_next = True
+            skip_next = token
         elif token and all(ch in OPERATOR_CHARS for ch in token):
             skip_next = False
             commands.append([])
         elif skip_next:
+            if skip_next == "<" and inputs is not None:
+                inputs.append(token)
             skip_next = False
         else:
             commands[-1].append(token)
@@ -417,18 +423,19 @@ def deny_reason(command: str) -> str | None:
         return "redirect into a system folder"
     if UPLOAD.search(command):
         return "upload of a local file to a remote host"
-    if any(is_env_secret(m.group(1)) for m in INPUT_REDIRECT.finditer(command)):
-        return "reading an environment secrets file through the shell"
     if ":(){" in command.replace(" ", ""):
         return "fork bomb"
     for inner in substitutions(command):
         reason = deny_reason(inner)
         if reason:
             return reason
+    inputs: list[str] = []
     try:
-        commands = simple_commands(command)
+        commands = simple_commands(command, inputs)
     except ValueError:
         return "command could not be parsed (unbalanced quote)"
+    if any(is_env_secret(word) for word in inputs):
+        return "reading an environment secrets file through the shell"
     variables: dict[str, str] = {}
     for words in commands:
         # Remember `name=value` words so `x=/; rm -rf $x` is judged as `rm -rf /`. Only this command text is

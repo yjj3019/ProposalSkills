@@ -45,7 +45,7 @@ different parsers from silently choosing different audit decisions.
 - Editable Office files require package inspection `required`. Missing tools mean `inspected: false`, never a pass.
 - Verified render/package states need artifact hash, tool identification, evidence/check results, reviewer. These establish a review record's existence, not the truth of its judgment.
 - Failed/uninspected required package checks block submission readiness.
-- Inspect properties, notes, comments, hidden content, embedded files, external links, macros, previous customer data, price leakage. Use `not-applicable` only with reviewer responsibility.
+- Inspect properties, notes, comments, hidden content, embedded files, external links, macros, previous customer data, price leakage. Use `not-applicable` only with reviewer responsibility. In a submission `metadata`, `hidden-content` and `stale-customer-data` cannot be `not-applicable`: every file has properties, can hide content and can carry an earlier customer's data.
 - Submission clearance needs rehearsal evidence and a receipt-evidence plan. Add actual receipt evidence after submission; never invent it beforehand.
 - `win_themes` (optional): `[{id, statement, req_ids[], proof?}]`. Each theme needs nonempty `req_ids` (no decorative themes). Not mandatory gate fields, but enforced by meta-builder `--strict` and authoring discipline.
 - Optional backward-compatible requirement fields: `fit` ∈ {STRONG, PARTIAL, GAP}, `eval_weight`, `win_theme_id`, `risk`, `support`, `evidence_refs` (required when approved).
@@ -60,7 +60,7 @@ The gate validates self-reported assertions' *structural completeness*, not thei
 Previously, optimistically marking requirements `approved`, attachments `present`, and submission `cleared`
 could yield READY. The following three guard categories close that gap.
 
-- **Evidence required**: a mandatory requirement with `state: approved` needs nonempty `evidence_refs: []`
+- **Evidence required**: a mandatory requirement with `state: approved` needs nonempty `evidence_refs: []` (a reference must name something: at least two letters or digits, so `-` and `x` do not count)
   (proposal location, artifact hash, etc.). Unsupported approval self-declarations block.
   In submission, material/commitment `claims[]` with `status: supported|qualified` also block without `evidence_refs`.
 - **Review state ≠ compliance**: `state` (review progress) differs from `support`/`fit` (fulfillment).
