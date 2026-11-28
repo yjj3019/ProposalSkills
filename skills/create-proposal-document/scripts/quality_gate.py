@@ -5,14 +5,15 @@ Usage:
     python3 quality_gate.py 제안서.pptx [--names 금지명단.txt]
         [--palette "1F3864,8FAADC,..."] [--lang ko|en|both] [--stage draft|submission]
 
-Check exaggerated language (human review even with evidence), unresolved placeholders, residual forbidden names, and palette deviations (PPTX only). Scope includes PPTX slides, notes, layouts, masters, charts, comments; DOCX body including text boxes, headers, footers, footnotes, endnotes, comments; XLSX cells/comments; and document properties, including content invisible in rendered output.
+Check exaggerated language (human review even with evidence), unresolved placeholders, residual forbidden names, and palette deviations (PPTX only). Scope includes PPTX slides, notes, layouts, masters, charts, comments; DOCX body including text boxes, headers, footers, footnotes, endnotes, comments; XLSX cells, tab names, print headers/footers, drawings, charts and comments; and document properties, including content invisible in rendered output. Forbidden names are also matched in shape names, alternative text, link addresses, formulas and the application/custom properties. A document with no readable body blocks at submission.
 --lang selects the exaggerated-language dictionary: ko (default), en, or both.
 --stage draft allows unresolved markers ([NEEDS INPUT]·입력요망) as nonblocking warnings; submission (default) blocks them. Theme-color NOT INSPECTED is always nonblocking.
 Exit codes: 0=pass (warnings possible), 1=blocked (list printed), 2=usage error or inspection unavailable.
 These are machine checks; humans review sentence context, persuasiveness, and legal suitability.
 """
 from __future__ import annotations
-import argparse, re, sys, xml.etree.ElementTree as ET, zipfile
+import argparse, re, sys, unicodedata, xml.etree.ElementTree as ET, zipfile
+from urllib.parse import unquote
 from pathlib import Path
 
 BANNED_KO = ["최고", "완벽", "혁신적", "획기적", "100%", "무중단", "완전 자동화",
@@ -87,6 +88,20 @@ BANNED_EXCEPTIONS = {
     "unique": [r"unique\s+(?:id|identifier|key|constraint|index|name|value)s?"],
     "innovative": [r"innovative\s+procurement"],
 }
+
+
+# Technical terms that contain a marker word and are not an unresolved slot: '미정의 동작' (undefined behaviour),
+# 'placeholder 속성' (the HTML attribute). The bare words still block.
+MARKER_EXCEPTIONS = {
+    "미정": [r"미정의\s*(?:동작|값|변수|함수|참조|오류|심볼|기호|타입|형식)", r"미정산"],
+    "placeholder": [r"placeholder\s*(?:속성|attribute|텍스트\s*속성|=)", r"(?:입력란|input|textarea|필드)(?:의)?\s*placeholder"],
+}
+
+
+def marker_hits(low: str, marker: str) -> bool:
+    for pattern in MARKER_EXCEPTIONS.get(marker.lower(), []):
+        low = re.sub(pattern, lambda m: " " * len(m.group(0)), low, flags=re.IGNORECASE)
+    return marker.lower() in low
 
 
 def _mask_exceptions(text: str, word: str) -> str:
@@ -295,6 +310,89 @@ def _hwpx_blocks(z: zipfile.ZipFile) -> list[tuple[str, str]]:
     return blocks
 
 
+# A cell with a style and no value is written self-closing (<c r="A1" s="1"/>). Reading it as an opening tag swallowed
+# the next cell, so the text after every empty styled cell was never inspected.
+_CELL_RE = re.compile(r"<c\b([^>]*?)(?:/>|>(.*?)</c>)", re.DOTALL)
+_SI_RE = re.compile(r"<si\b[^>]*?(?:/>|>(.*?)</si>)", re.DOTALL)
+_SHEET_HEADER_RE = re.compile(r"<((?:odd|even|first)(?:Header|Footer))\b[^>]*>(.*?)</\1>", re.DOTALL)
+BODY_LABELS = ("슬라이드 ", "문단 ", "본문")
+
+
+def has_body_text(path: Path, blocks: list[tuple[str, str]]) -> bool:
+    """True when the document itself carries inspectable content. Layout, master and property text exist in every
+    package, so an image-only deck still returns blocks; those must not count as an inspected body."""
+    if any(label.startswith(BODY_LABELS) for label, _ in blocks):
+        return True
+    if path.suffix.lower() == ".xlsx":
+        if any(label.startswith("시트 ") and label != "시트 이름" for label, _ in blocks):
+            return True
+        with zipfile.ZipFile(path) as z:  # a sheet of numbers only has no text block and is not empty
+            return any(re.search(r"<v>[^<]", z.read(n).decode("utf-8", "ignore"))
+                       for n in z.namelist() if re.match(r"xl/worksheets/sheet\d+\.xml$", n))
+    return False
+
+
+# Where an author-written name sits outside the visible text: shape and picture names, alternative text, link
+# addresses, formulas and the application and custom properties. Only the forbidden-name check reads these; the
+# wording dictionaries do not, because default shape names contain words such as "Placeholder".
+_NAMED_ELEMENT_RE = re.compile(r"<(?:[A-Za-z]+:)?(?:cNvPr|docPr)\b([^>]*)>")
+_NAME_ATTR_RE = re.compile(r'\b(?:name|descr|title)="([^"]*)"')
+_EXTERNAL_REL_RE = re.compile(r"<Relationship\b[^>]*>")
+_ATTRIBUTE_PARTS = {
+    ".pptx": r"ppt/(?:slides|slideLayouts|slideMasters|notesSlides)/[^/]+\.xml$",
+    ".docx": r"word/(?:document|header\d+|footer\d+|footnotes|endnotes)\.xml$",
+    ".xlsx": r"xl/drawings/drawing\d+\.xml$",
+}
+_LINK_PARTS = {
+    ".pptx": r"ppt/(?:slides|notesSlides)/_rels/[^/]+\.rels$",
+    ".docx": r"word/_rels/[^/]+\.rels$",
+    ".xlsx": r"xl/(?:worksheets|drawings)/_rels/[^/]+\.rels$",
+}
+
+
+def extract_name_blocks(path: Path) -> list[tuple[str, str]]:
+    """(location label, text) pairs that only the forbidden-name check reads. See the comment above."""
+    suffix = path.suffix.lower()
+    if suffix not in _ATTRIBUTE_PARTS:
+        return []
+    found: list[tuple[str, str]] = []
+    with zipfile.ZipFile(path) as z:
+        names = z.namelist()
+
+        def read(name: str) -> str:
+            return z.read(name).decode("utf-8", "ignore")
+
+        for n in sorted(n for n in names if re.match(_ATTRIBUTE_PARTS[suffix], n)):
+            values = [normalize_text(v) for element in _NAMED_ELEMENT_RE.finditer(read(n))
+                      for v in _NAME_ATTR_RE.findall(element.group(1))]
+            if any(values):
+                found.append((f"도형 이름·대체 텍스트 ({n})", "\n".join(v for v in values if v)))
+        for n in sorted(n for n in names if re.match(_LINK_PARTS[suffix], n)):
+            targets = [unquote(normalize_text(m.group(1))) for rel in _EXTERNAL_REL_RE.finditer(read(n))
+                       if 'TargetMode="External"' in rel.group(0)
+                       for m in [re.search(r'\bTarget="([^"]*)"', rel.group(0))] if m]
+            if targets:
+                found.append((f"링크 주소 ({n})", "\n".join(targets)))
+        if suffix == ".xlsx":
+            for n in sorted(n for n in names if re.match(r"xl/worksheets/sheet\d+\.xml$", n)):
+                formulas = [normalize_text(f) for f in re.findall(r"<f\b[^>]*>(.*?)</f>", read(n), re.DOTALL)]
+                if any(formulas):
+                    found.append((f"수식 ({n})", "\n".join(f for f in formulas if f)))
+            if "xl/workbook.xml" in names:
+                defined = [normalize_text(" ".join(m)) for m in
+                           re.findall(r'<definedName\b[^>]*\bname="([^"]*)"[^>]*>(.*?)</definedName>', read("xl/workbook.xml"), re.DOTALL)]
+                if defined:
+                    found.append(("정의된 이름", "\n".join(defined)))
+        for label, n in (("문서속성(app)", "docProps/app.xml"), ("문서속성(custom)", "docProps/custom.xml")):
+            if n in names:
+                xml = read(n)
+                text = normalize_text(re.sub(r"<[^>]+>", " ", xml))
+                attrs = " ".join(re.findall(r'<property\b[^>]*\bname="([^"]*)"', xml))
+                if (text + attrs).strip():
+                    found.append((label, normalize_text(text + " " + attrs)))
+    return found
+
+
 def extract_labeled_blocks(path: Path) -> list[tuple[str, str]]:
     """Return (location label, text) pairs, including PPTX notes/layouts/masters/charts and DOCX headers/footers/footnotes/endnotes/comments/text boxes. Content invisible in PDF but retained in the package was a major source of false passes."""
     suffix = path.suffix.lower()
@@ -322,6 +420,13 @@ def extract_labeled_blocks(path: Path) -> list[tuple[str, str]]:
                 add(f"차트 {_num(n)}", n, chart_text)
             for n in sorted(n for n in z.namelist() if re.match(r"ppt/comments/.*\.xml$", n)):
                 add("주석", n)
+            # SmartArt keeps its text in the diagram data part, not in the slide; the notes and handout masters print.
+            for n in _sorted_parts(z, r"ppt/diagrams/data\d+\.xml$"):
+                add(f"도식 {_num(n)}", n)
+            for label, pattern in (("노트 마스터", r"ppt/notesMasters/notesMaster\d+\.xml$"),
+                                   ("유인물 마스터", r"ppt/handoutMasters/handoutMaster\d+\.xml$")):
+                for n in _sorted_parts(z, pattern):
+                    add(f"{label} {_num(n)}", n)
             core = "docProps/core.xml"
             if core in z.namelist():
                 add("문서속성", core)
@@ -355,6 +460,10 @@ def extract_labeled_blocks(path: Path) -> list[tuple[str, str]]:
                 add(f"머리말 {_num(n)}", n)
             for n in _sorted_parts(z, r"word/footer\d+\.xml$"):
                 add(f"바닥글 {_num(n)}", n)
+            for n in _sorted_parts(z, r"word/diagrams/data\d+\.xml$"):
+                add(f"도식 {_num(n)}", n)
+            for n in _sorted_parts(z, r"word/charts/chart\d+\.xml$"):
+                add(f"차트 {_num(n)}", n, chart_text)
             for label, n in (("각주", "word/footnotes.xml"), ("미주", "word/endnotes.xml"),
                              ("주석", "word/comments.xml"), ("문서속성", "docProps/core.xml")):
                 if n in z.namelist():
@@ -364,7 +473,8 @@ def extract_labeled_blocks(path: Path) -> list[tuple[str, str]]:
             shared = []
             if "xl/sharedStrings.xml" in z.namelist():
                 ss = z.read("xl/sharedStrings.xml").decode("utf-8", "ignore")
-                shared = [xml_text(si) for si in re.findall(r"<si>.*?</si>", ss, re.DOTALL)]
+                # An empty entry is written as <si/>; skipping it would shift every later index by one.
+                shared = [xml_text(m.group(1)) if (m.group(1) or "").strip() else "" for m in _SI_RE.finditer(ss)]
             sheet_names = {}
             if "xl/workbook.xml" in z.namelist():
                 wb = z.read("xl/workbook.xml").decode("utf-8", "ignore")
@@ -374,8 +484,8 @@ def extract_labeled_blocks(path: Path) -> list[tuple[str, str]]:
                 i = int(re.search(r"(\d+)\.xml$", n).group(1))
                 xml = z.read(n).decode("utf-8", "ignore")
                 cells: list[str] = []
-                for cm in re.finditer(r'<c\b([^>]*)>(.*?)</c>', xml, re.DOTALL):
-                    attrs, inner = cm.group(1), cm.group(2)
+                for cm in _CELL_RE.finditer(xml):
+                    attrs, inner = cm.group(1), cm.group(2) or ""
                     if 't="s"' in attrs:
                         v = re.search(r"<v>(\d+)</v>", inner)
                         if v and int(v.group(1)) < len(shared):
@@ -389,8 +499,19 @@ def extract_labeled_blocks(path: Path) -> list[tuple[str, str]]:
                 text = "\n".join(c for c in cells if c)
                 if text.strip():
                     blocks.append((f"시트 {sheet_names.get(i, i)}", text))
+                # Print headers and footers are on every printed page and in no cell. `&C`, `&"font"` and `&12` are layout codes.
+                printed = [normalize_text(re.sub(r'&"[^"]*"|&\d+|&[A-Za-z]', " ", normalize_text(m.group(2))))
+                           for m in _SHEET_HEADER_RE.finditer(xml)]
+                if any(printed):
+                    blocks.append((f"시트 {sheet_names.get(i, i)} 머리말·바닥글", "\n".join(t for t in printed if t)))
+            if sheet_names:  # a tab name is read by the evaluator like any cell
+                blocks.append(("시트 이름", "\n".join(sheet_names.values())))
             for n in _sorted_parts(z, r"xl/comments\d+\.xml$"):
                 add("주석", n)
+            for n in _sorted_parts(z, r"xl/drawings/drawing\d+\.xml$"):
+                add(f"도형 {_num(n)}", n)
+            for n in _sorted_parts(z, r"xl/charts/chart\d+\.xml$"):
+                add(f"차트 {_num(n)}", n, chart_text)
             if "docProps/core.xml" in z.namelist():
                 add("문서속성", "docProps/core.xml")
             return blocks
@@ -434,8 +555,11 @@ def run(path: Path, names: list[str], palette: set[str], lang: str,
     slop = {"ko": AI_SLOP_KO, "en": AI_SLOP_EN, "both": AI_SLOP_KO + AI_SLOP_EN}[lang]
     fails: list[str] = []
     blocks = extract_labeled_blocks(path)
-    if not blocks:
-        fails.append("[NOT INSPECTED] 추출된 텍스트 없음 — 이미지 전용 문서는 렌더 검사 필수")
+    if not has_body_text(path, blocks):
+        # Nothing was checked. A draft may still be image-only; a submission verdict on an unread body is not a pass.
+        fails.append(("[본문 없음] 본문에서 읽을 수 있는 텍스트가 없다 — 검사한 것이 없으므로 제출 판정을 낼 수 없다"
+                      "(이미지 전용 문서는 텍스트가 있는 원본으로 검사한다)") if stage == "submission" else
+                     "[NOT INSPECTED] 추출된 텍스트 없음 — 이미지 전용 문서는 렌더 검사 필수")
     for loc, block in blocks:
         low = block.lower()
         for w in banned:
@@ -448,10 +572,10 @@ def run(path: Path, names: list[str], palette: set[str], lang: str,
             for sentence in ambiguous_commitments(block):
                 fails.append(f"[모호확약] {loc}: '{sentence[:60]}' — 주체·범위·시점·조건을 붙인다")
         for p in PLACEHOLDERS:
-            if p.lower() in low:
+            if marker_hits(low, p):
                 fails.append(f"[플레이스홀더] {loc}: '{p}' 잔존")
         for m in DRAFT_MARKERS:
-            if m in low:
+            if marker_hits(low, m):
                 if stage == "submission":
                     fails.append(f"[플레이스홀더] {loc}: 미확정 마커('{m}') 잔존 — 제출 전 해결 필요")
                 else:
@@ -459,6 +583,11 @@ def run(path: Path, names: list[str], palette: set[str], lang: str,
         for name in names:
             if name and _name_in(name, block):
                 fails.append(f"[금지 명칭] {loc}: '{name}' 잔존 — 즉시 탈락 사유")
+    if names:
+        for loc, block in extract_name_blocks(path):
+            for name in names:
+                if name and _name_in(name, block, strict=True):
+                    fails.append(f"[금지 명칭] {loc}: '{name}' 잔존 — 화면에 보이지 않아도 파일에 남는다")
     if palette:
         allowed = palette | {"FFFFFF", "000000"}
         colors, unresolved_theme = extract_colors(path)
@@ -470,11 +599,23 @@ def run(path: Path, names: list[str], palette: set[str], lang: str,
     return fails
 
 
-def _name_in(name: str, block: str) -> bool:
-    """Match forbidden names ignoring case and whitespace ('ABC 은행' ≒ 'ABC은행', 'abc bank' ≒ 'ABC Bank')."""
-    squash = lambda t: re.sub(r"\s+", "", t).lower()  # noqa: E731
+_NAME_SEPARATORS = r"\s\-_·‐‑‒–—―"
+
+
+def _name_in(name: str, block: str, strict: bool = False) -> bool:
+    """Match forbidden names ignoring case, width, whitespace and joining marks ('ABC 은행' ≒ 'ABC은행' ≒ 'ＡＢＣ-은행').
+
+    `strict` is for shape names, addresses and properties: an ASCII name must also stand apart from other letters and
+    digits, so 'LG' does not match the font 'Malgun Gothic' or the value 'lgDash'.
+    """
+    squash = lambda t: re.sub(f"[{_NAME_SEPARATORS}]+", "", unicodedata.normalize("NFKC", t)).lower()  # noqa: E731
     key = squash(name)
-    return bool(key) and key in squash(block)
+    if not key:
+        return False
+    if not strict:
+        return key in squash(block)
+    pattern = f"[{_NAME_SEPARATORS}]*".join(re.escape(ch) for ch in key)
+    return re.search(r"(?<![A-Za-z0-9])" + pattern + r"(?![A-Za-z0-9])", unicodedata.normalize("NFKC", block), re.I) is not None
 
 
 def blocking(items: list[str]) -> list[str]:

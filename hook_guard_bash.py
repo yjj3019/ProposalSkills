@@ -42,6 +42,7 @@ Both tools pass the text to run in `tool_input.command`.
 """
 from __future__ import annotations
 
+import fnmatch
 import json
 import posixpath
 import re
@@ -62,10 +63,14 @@ PIPE_TO_INTERPRETER = re.compile(r"\b(?:curl|wget)\b[^\n|]*\|\s*" + _ELEVATED + 
 PS_DOWNLOAD_EXEC = re.compile(r"\b(?:iwr|irm|invoke-webrequest|invoke-restmethod)\b[^\n|]*\|\s*(?:iex|invoke-expression)\b"
                               r"|\b(?:iex|invoke-expression)\b[^\n]*\b(?:iwr|irm|invoke-webrequest|invoke-restmethod|downloadstring)\b", re.I)
 SYSTEM_REDIRECT = re.compile(r"(?:^|\s)\d?>>?\s*/(?:etc|boot|bin|sbin|usr|lib|dev/(?!null\b|stderr\b|stdout\b|tty\b))", re.I)
-BROAD = re.compile(r"^(?:/|/\*|~|~/.*|\$HOME(?:/.*)?|\$\{HOME\}(?:/.*)?|\$\{?PWD\}?/?|\.|\./?|\.\.|\*|\.\*|\./\.\*|\./\*|\.\./\*|[A-Za-z]:[\\/]?|/[A-Za-z0-9._-]+/?"
+BROAD = re.compile(r"^(?:/|/\*|\$\{?PWD\}?/?|\.|\./?|\.\.|\*|\.\*|\./\.\*|\./\*|\.\./\*|[A-Za-z]:[\\/]?|/[A-Za-z0-9._-]+/?"
                    r"|[A-Za-z]:[\\/][A-Za-z0-9._-]+[\\/]?"
-                   r"|\$env:(?:USERPROFILE|HOME|HOMEPATH|HOMEDRIVE|SYSTEMDRIVE|SYSTEMROOT|WINDIR)(?:[\\/].*)?"
-                   r"|%(?:USERPROFILE|HOMEPATH|HOMEDRIVE|SYSTEMDRIVE|SYSTEMROOT|WINDIR)%(?:[\\/].*)?)$", re.I)
+                   r"|\$env:(?:HOMEDRIVE|SYSTEMDRIVE|SYSTEMROOT|WINDIR)(?:[\\/].*)?"
+                   r"|%(?:HOMEDRIVE|SYSTEMDRIVE|SYSTEMROOT|WINDIR)%(?:[\\/].*)?)$", re.I)
+# Every spelling of the user's own folder. It is rewritten to one path so the same depth rule applies to all of them:
+# `~/proj/build` and `/home/u1/proj/build` are the same folder and used to get different answers.
+HOME_PREFIX = re.compile(r"^(?:~|\$HOME|\$\{HOME\}|\$USERPROFILE|\$\{USERPROFILE\}|\$env:(?:USERPROFILE|HOME|HOMEPATH)"
+                         r"|%(?:USERPROFILE|HOMEPATH)%)(?=/|$)", re.I)
 ENCODED_EXEC = re.compile(r"\bbase64\b[^\n|]*\|\s*" + _ELEVATED + r"(?:(?:ba|z|da|k)?sh|python[0-9.]*|node|perl|ruby|php|pwsh|powershell)\b", re.I)
 PS_ENCODED = re.compile(r"\b(?:iex|invoke-expression)\b[^\n]*frombase64string|frombase64string[^\n]*\|\s*(?:iex|invoke-expression)\b", re.I)
 PIPE_TO_ANY_SHELL = re.compile(r"\|\s*" + _ELEVATED + r"(?:ba|z|da|k)?sh\s*(?:-s\b|-)?\s*(?:$|[;&|)])", re.I | re.M)
@@ -86,9 +91,24 @@ FIND_FILTERS = {"-name", "-iname", "-path", "-ipath", "-regex", "-type", "-newer
 PS_REMOVE = {"remove-item", "ri", "rd", "rmdir", "del", "erase"}
 # Commands that print or copy a file. The host's Read deny rule covers only its Read tool, so `cat .env` reached the same bytes.
 ENV_READERS = {"cat", "bat", "less", "more", "head", "tail", "grep", "egrep", "fgrep", "rg", "sed", "awk", "gawk", "cut", "sort",
-               "uniq", "tr", "od", "xxd", "hexdump", "strings", "base64", "nl", "tac", "rev", "diff", "cmp", "source", ".",
+               "uniq", "tr", "od", "xxd", "hexdump", "strings", "base64", "nl", "tac", "rev", "diff", "cmp",
                "cp", "mv", "ln", "scp", "copy", "type", "gc", "get-content", "select-string", "sls"}
+# These copy their operands into the last one. Only what they read counts: `cp .env.example .env` creates the file
+# from its template and is how every project is set up; `cp .env /tmp/x` takes the secrets out.
+ENV_COPIERS = {"cp", "mv", "ln", "scp", "copy"}
 ENV_TEMPLATES = (".example", ".sample", ".template", ".dist", ".tpl")
+INPUT_REDIRECT = re.compile(r"(?<![<\d&])<\s*([^\s<>|;&()]+)")
+
+
+def is_env_secret(word: str) -> bool:
+    """`.env` or `.env.<name>` that is not a template, also when a pattern starting with a dot would match `.env`."""
+    leaf = word.strip("\"'").replace("\\", "/").removeprefix("--file=").rsplit("/", 1)[-1].lower()
+    if leaf.endswith(ENV_TEMPLATES):
+        return False
+    if leaf == ".env" or leaf.startswith(".env."):
+        return True
+    # `cat .e*` and `cat .en?` read the same file. Only a pattern with a literal leading dot: `cat *` matches no dotfile.
+    return leaf.startswith(".") and any(ch in leaf for ch in "*?[") and fnmatch.fnmatchcase(".env", leaf)
 
 
 DRIVE = r"(?:[A-Za-z]:|/(?:mnt/)?[A-Za-z])"  # C:, /c (Git Bash), /mnt/c (WSL)
@@ -103,7 +123,6 @@ PROTECTED = re.compile(
     r"|/(?:opt|srv|mnt|media)/[^/]+"
     r"|" + DRIVE + r"/(?:Windows|Program Files(?: \(x86\))?|ProgramData)(?:/.*)?"
     r"|" + DRIVE + r"/Users(?:/[^/]+(?:/[^/]+)?)?"
-    r"|(?:\$USERPROFILE|\$\{USERPROFILE\})(?:/.*)?"
     r"|(?:.*/)?\.git)$", re.I)
 
 
@@ -113,12 +132,23 @@ def is_broad(target: str, destination: bool = False) -> bool:
     flat = target.replace("\\", "/")
     if BROAD.match(flat) or BROAD.match(target):
         return True
+    home = HOME_PREFIX.sub("/home/~", flat)
+    if home != flat and re.fullmatch(r"/home/~(?:/\*?)?", home):
+        return True  # the home folder itself, also as the place something is moved into
     trimmed = re.sub(r"^(?:\./)+", "", flat)  # `././*` and `./.git` name the same entries as `*` and `.git`
     trimmed = trimmed.rstrip("/") if len(trimmed) > 1 else trimmed
     if trimmed != flat and (BROAD.match(trimmed) or not trimmed):
         return True
-    if re.fullmatch(r"\.\.(?:/\.\.)*(?:/\*)?", trimmed) or (not destination and PROTECTED.match(trimmed)):
+    if re.fullmatch(r"\.\.(?:/\.\.)*(?:/\*)?", trimmed):
         return True
+    if not destination:
+        # `X/*` empties X and `X/sub/..` is X: judge the folder that is really named. Only for the protected list;
+        # `/tmp/*` and `build/*` stay routine.
+        named = HOME_PREFIX.sub("/home/~", trimmed)
+        named = named[:-2] if named.endswith("/*") else named
+        resolved = posixpath.normpath(named) if named.startswith("/") or re.match(r"[A-Za-z]:/", named) else named
+        if PROTECTED.match(resolved) or (resolved != named and BROAD.match(resolved)):
+            return True
     if not flat.startswith(("$", "~")) and "*" not in flat and flat:
         return bool(BROAD.match(posixpath.normpath(re.sub(r"/{2,}", "/", flat))))  # `//` and `/tmp/..` are the root
     return False
@@ -210,7 +240,13 @@ def git_denied(words: list[str]) -> str | None:
         if not dry_run:
             return "git clean with force"
     if sub in {"checkout", "restore"} and any(w in {".", "./", "*", ":/", ":/*"} for w in rest):
-        return f"git {sub} that discards all working-tree changes"
+        # `git restore --staged .` only takes files out of the index; the working tree keeps every change.
+        index_only = sub == "restore" and any(w == "-S" or abbreviates(w, "--staged", 4) for w in rest) \
+            and not any(w == "-W" or abbreviates(w, "--worktree", 3) or re.fullmatch(r"-[a-zA-Z]*W[a-zA-Z]*", w) for w in rest)
+        if not index_only:
+            return f"git {sub} that discards all working-tree changes"
+    if sub == "add" and (short_f or long_force) and any(is_env_secret(w) for w in rest):
+        return "git add --force of an environment secrets file"
     if sub in {"checkout", "switch"} and (short_f or long_force or any(abbreviates(w, "--discard-changes", 4) for w in rest)):
         return f"git {sub} that discards local changes"
     if sub == "stash" and rest[:1] and rest[0] in {"drop", "clear"}:
@@ -234,10 +270,15 @@ def other_denied(name: str, words: list[str]) -> str | None:
     targets = [w for w in args if not w.startswith("-")]
     broad = [t for t in targets if is_broad(t)]
     if name in ENV_READERS:
-        for word in args:
-            leaf = word.replace("\\", "/").removeprefix("--file=").rsplit("/", 1)[-1].lower()
-            if (leaf == ".env" or leaf.startswith(".env.")) and not leaf.endswith(ENV_TEMPLATES):
-                return "reading an environment secrets file through the shell"
+        read = args
+        if name in ENV_COPIERS and len(targets) > 1:
+            read = [w for w in args if w != targets[-1]] + ([] if targets.count(targets[-1]) == 1 else [targets[-1]])
+        if any(is_env_secret(word) for word in read):
+            return "reading an environment secrets file through the shell"
+    if name == "gh" and targets[:2] == ["repo", "delete"]:
+        return "gh repo delete (unrecoverable)"
+    if name == "gh" and targets[:2] == ["pr", "merge"] and "--admin" in args:
+        return "gh pr merge --admin bypasses the branch rules"
     if name in {"powershell", "pwsh"}:  # the text after -Command / -c is PowerShell: judge it again
         at = next((k for k, w in enumerate(args) if abbreviates(w.lower(), "-command", 2)), None)
         if at is not None and args[at + 1:]:
@@ -252,8 +293,16 @@ def other_denied(name: str, words: list[str]) -> str | None:
         script_at = next((k for k, w in enumerate(args[:-1]) if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", w)), None)
         if script_at is not None:
             return deny_reason(args[script_at + 1])
-    if name == "kill" and any(w in {"-1", "0"} for w in targets + args):
-        return "kill of every process"
+    if name == "kill":
+        # The first option is the signal: `kill -1 1234` sends SIGHUP to one process. `kill -9 -1`, `kill -- -1`
+        # and `kill 0` name every process.
+        pids = list(args)
+        if pids[:1] == ["-s"] or pids[:1] == ["-n"]:
+            pids = pids[2:]
+        elif pids and re.fullmatch(r"-(?:\d+|[A-Za-z][A-Za-z0-9+-]*)", pids[0]) and pids[0] != "--" and len(pids) > 1:
+            pids = pids[1:]
+        if any(w in {"-1", "0"} for w in pids if w != "--"):
+            return "kill of every process"
     if name == "eval":
         return deny_reason(" ".join(args))
     if name == "find" and "-delete" in args and not FIND_FILTERS & set(args):
@@ -368,6 +417,8 @@ def deny_reason(command: str) -> str | None:
         return "redirect into a system folder"
     if UPLOAD.search(command):
         return "upload of a local file to a remote host"
+    if any(is_env_secret(m.group(1)) for m in INPUT_REDIRECT.finditer(command)):
+        return "reading an environment secrets file through the shell"
     if ":(){" in command.replace(" ", ""):
         return "fork bomb"
     for inner in substitutions(command):

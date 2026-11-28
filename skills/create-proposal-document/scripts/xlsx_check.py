@@ -20,6 +20,7 @@ Usage: python xlsx_check.py FILE.xlsx [--recalc]
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -123,9 +124,19 @@ def same(a: str, b: str) -> bool:
     return abs(x - y) <= 1e-9 * max(1.0, abs(x), abs(y))
 
 
+# LibreOffice's Windows installer does not add itself to PATH, so a PATH-only lookup reported "no renderer" on a
+# machine that has one. Every script that renders uses this same lookup (pinned by test_analysis_findings.py).
+WINDOWS_SOFFICE = (r"C:\Program Files\LibreOffice\program\soffice.exe",
+                   r"C:\Program Files (x86)\LibreOffice\program\soffice.exe")
+
+
+def find_soffice() -> str | None:
+    return shutil.which("soffice") or shutil.which("libreoffice") or next((p for p in WINDOWS_SOFFICE if os.path.isfile(p)), None)
+
+
 def recalc(path: Path) -> dict | None:
-    """Inspect a LibreOffice-converted copy; None when LibreOffice is not on PATH."""
-    soffice = shutil.which("soffice") or shutil.which("libreoffice")
+    """Inspect a LibreOffice-converted copy; None when LibreOffice is not found."""
+    soffice = find_soffice()
     if not soffice:
         return None
     with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as out:

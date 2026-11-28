@@ -197,7 +197,7 @@ could yield READY. The following three guard categories close that gap.
 - **Informational exemption rationale**: `kind: informational` alone exempts `evidence_refs`;
   submission needs `rationale` explaining why evidence is unnecessary, preventing unsupported performance/track-record relabeling.
 - **Deadline**: `submission.deadline` is timezone-aware ISO-8601, mandatory in submission.
-  Past deadlines block against current time (injectable `PROPOSAL_GATE_NOW`, default UTC now).
+  Past deadlines block against current time (injectable `PROPOSAL_GATE_NOW`, default UTC now). The injected clock is for tests: it can block, and a submission audit that would otherwise pass is blocked while the variable is set.
   `cleared: true` cannot pass expired RFPs.
 - **Placeholders are not evidence**: treat `TBD`, `TODO`, `???`, `[NEEDS INPUT]`,
   Korean placeholder inputs `입력요망`, `미정`, etc. as empty and block in

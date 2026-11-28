@@ -43,6 +43,7 @@ REQUIRED_PACKAGE_CHECKS = {
     "metadata", "notes", "comments", "hidden-content", "embedded-files",
     "external-links", "macros", "stale-customer-data", "price-leakage",
 }
+ALWAYS_APPLICABLE_PACKAGE_CHECKS = ("metadata", "hidden-content", "stale-customer-data")
 # Optional fields: validate only when present for backward compatibility.
 OPTIONAL_ARRAY_FIELDS = {"regulatory_checks", "vendor_confirmations", "eligibility", "numbers"}
 REGULATORY_STATUSES = {"met", "gap", "in-progress", "not-applicable"}
@@ -147,7 +148,8 @@ def _evidence_ok(values: object) -> bool:
         values = [values]
     if not isinstance(values, list):
         return False
-    return any(isinstance(v, str) and not _is_placeholder(v) for v in values)
+    # A reference has to name something: '-', 'x' and '.' filled the field and named nothing.
+    return any(isinstance(v, str) and not _is_placeholder(v) and len(re.sub(r"[\W_]+", "", v)) >= 2 for v in values)
 
 
 class GateEnvironmentError(RuntimeError):
@@ -1170,6 +1172,12 @@ def _check_artifacts(data: dict) -> list[str]:
         if data["mode"] == "submission":
             for name in sorted(REQUIRED_PACKAGE_CHECKS - data["package"].get("checks", {}).keys()):
                 failures.append(f"missing required package check: {name}")
+            # Every file has properties, can hide content and can carry an earlier customer's data, so these three
+            # cannot be waved off as not applicable; the other checks depend on the format and the proposal.
+            for name in ALWAYS_APPLICABLE_PACKAGE_CHECKS:
+                if data["package"].get("checks", {}).get(name) == "not-applicable":
+                    failures.append(f"package check {name} cannot be not-applicable for a submission "
+                                    "— 모든 파일에 해당하는 검사다. 검사한 뒤 pass 또는 fail로 적는다")
     if data["mode"] == "submission":
         if not _true(data["submission"].get("cleared")):
             failures.append("submission is not cleared")
@@ -1242,6 +1250,11 @@ def evaluate(data: dict) -> list[str]:
     for check in (_check_bid_decision, _check_requirements, _check_claims, _check_open_items,
                   _check_context_rules, _check_number_ledger, _check_artifacts, _check_deadline_and_eligibility, _check_confirmations):
         failures.extend(check(data))
+    if not failures and data["mode"] == "submission" and os.environ.get("PROPOSAL_GATE_NOW"):
+        # The injected clock exists for tests. It may show that a deadline has passed; it must never clear a
+        # submission, or one environment variable turns a missed deadline into a ready verdict.
+        failures.append("PROPOSAL_GATE_NOW is set — a submission is cleared on the real clock only; "
+                        "환경변수를 지우고 다시 실행한다")
     return failures
 
 

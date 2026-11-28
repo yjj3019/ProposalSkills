@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -354,7 +355,9 @@ class DeckPipelineTests(unittest.TestCase):
         # Hide every external tool in this process. Emptying PATH instead also hides the DLLs of a bundled
         # interpreter (and still finds soffice when the interpreter ships next to LibreOffice), so it
         # depends on where Python happens to live.
-        with patch("shutil.which", return_value=None):
+        # The default Windows install folder is looked up as well, so that has to be hidden too.
+        real_isfile = os.path.isfile
+        with patch("shutil.which", return_value=None),                 patch("os.path.isfile", side_effect=lambda p: False if str(p).lower().endswith("soffice.exe") else real_isfile(p)):
             proc = run(DOC / "scripts/deck_check.py", self.pptx, "--emit-render", rj)
         self.assertEqual(proc.returncode, 0, proc.stdout)
         block = json.loads(rj.read_text(encoding="utf-8"))
