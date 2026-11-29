@@ -79,6 +79,9 @@ could yield READY. The following three guard categories close that gap.
   a remark may follow in brackets (`O(인증서 첨부)`). Anything else (`불가능`, `미 지원`, `지원 안 함`, `X.509 지원`, a
   number, a list) is INVALID AUDIT: the gate does not guess whether free text means yes, and before this rule such a
   cell on an approved requirement passed as met. Put the product note in `note` or in brackets.
+- **`compliance`** (the ledger word of requirements-and-evidence.md) is read as the same state: `compliant`,
+  `partially-compliant`, `non-compliant`, `not-applicable`, `needs-confirmation` (case, `_` and spaces ignored).
+  `non-compliant` with `state: approved` blocks like `support: X`; any other value is INVALID AUDIT.
   `fit` accepts only `STRONG`, `PARTIAL`, `GAP` (case and surrounding spaces ignored); any other value is INVALID AUDIT,
   because a value that is not `GAP` would skip this check.
   Meta→audit preserves `exception` and `response_refs`.
@@ -171,7 +174,11 @@ could yield READY. The following three guard categories close that gap.
   `check_numbers.py` compares values with actual documents; exclude intermediate calculations using `must_appear: false`.
   Values must be finite JSON numbers (block `Infinity`/`NaN`), with no self-reference via `components`/`percent_of`.
   `percent_of` requires finite `amount` and nonzero denominator; inability to calculate is unverified, not passed.
-  Currency units (`KRW`, `원`, `USD`, etc.) use **absolute tolerance at the 1-won level**, not relative tolerance, for sum checks.
+  Currency units (`KRW`, `원`, `won`, `￦`, `USD`, `EUR`, `JPY`, `달러`, `엔`, `유로`) use **absolute tolerance at the 1-won
+  level**, not relative tolerance, for sum checks. Money in a larger unit (`천원`, `만원`, `백만원`, `억원`, `조원`, `천 달러`;
+  a remark may follow, `백만원(VAT 별도)`) may differ by one step of the last place written, which is rounding: 1 for whole
+  `백만원`, 0.1 for `11.9억원`. Before this rule such a unit got the relative tolerance, and 3,700백만원 against
+  components of 3,690백만원 passed. Other units (`명`, `대`, `M/M`, `%`) keep `tolerance`.
   An empty submission register requires `numbers_not_applicable` rationale.
   Document matching accepts only the **body seen by evaluators**, blocking values appearing solely in notes/layouts/masters.
   Distinguish decimals/units/sign: Korean examples `37.5개월` does not evidence `37`;

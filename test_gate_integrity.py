@@ -1170,6 +1170,25 @@ class UnsupportedSpellingTests(unittest.TestCase):
         data["requirements"][0].pop("support", None)
         self.assertFalse(any("unreadable support" in f for f in pg.validate_schema(data)))
 
+    def test_compliance_recorded_as_non_compliant_blocks_an_approved_requirement(self):
+        # requirements-and-evidence.md tells the author to record `compliance`; the gate did not read the field.
+        for value in ("non-compliant", "Non-Compliant", "non_compliant", "non compliant"):
+            with self.subTest(compliance=value):
+                self.assertTrue(self.not_met(compliance=value, support="", fit=""))
+        for value in ("compliant", "partially-compliant", "not-applicable", "needs-confirmation", "", None):
+            with self.subTest(compliance=value):
+                self.assertFalse(self.not_met(compliance=value, support="O", fit="STRONG"))
+        for value in ("no", "미준수", "noncompliant", "fail", False, 0, ["non-compliant"]):
+            with self.subTest(compliance=value):
+                data = ready_audit()
+                data["requirements"][0]["compliance"] = value
+                self.assertTrue(any("unreadable compliance" in f for f in pg.validate_schema(data)))
+                self.assertNotEqual(pg.readiness(data, pg.evaluate(data))[1], 0)
+        data = ready_audit()
+        data["requirements"][0].update(compliance="non-compliant",
+                                       exception={"granted_by": "발주처 사업담당", "evidence": ["QNA-12 회신"]})
+        self.assertFalse(any("approved but not met" in f for f in pg.evaluate(data)))
+
     def test_no_wins_where_a_cell_says_both(self):
         for support in ("O (일부 미지원)", "지원 / 일부 불가", "부분(나머지 미수용)", "O, X"):
             with self.subTest(support=support):
@@ -1195,6 +1214,41 @@ class UnsupportedSpellingTests(unittest.TestCase):
         self.assertEqual(bm.normalize(dict(row), 1)["fit"], "")
         with self.assertRaisesRegex(ValueError, "unknown fit"):
             bm.normalize(dict(row, fit="갭"), 1)
+
+
+class MoneyUnitSumTests(unittest.TestCase):
+    """A total written in 백만원, 천원, 억원, 만원, `won` or `￦` was not money to the gate, so its sum was checked with the
+    relative tolerance: 3,700백만원 against components of 3,690백만원 passed, a gap of ten million won."""
+
+    def failures(self, unit, total, parts):
+        ids = [f"P{i}" for i in range(len(parts))]
+        numbers = [{"id": "N1", "label": "총 사업비", "value": total, "unit": unit, "components": ids}]
+        numbers += [{"id": pid, "label": "구성", "value": value, "unit": unit} for pid, value in zip(ids, parts)]
+        return pg.check_numbers(numbers)
+
+    def test_a_wrong_sum_blocks_in_every_way_of_writing_money(self):
+        for unit, total, parts in (("KRW", 3700000000, [2500000000, 1190000000]), ("원", 3700000000, [2500000000, 1190000000]),
+                                   ("won", 3700000000, [2500000000, 1190000000]), ("￦", 3700000000, [2500000000, 1190000000]),
+                                   ("천원", 3700000, [2500000, 1190000]), ("만원", 370000, [250000, 119000]),
+                                   ("백만원", 3700, [2500, 1190]), ("백만 원", 3700, [2500, 1190]),
+                                   ("백만원(VAT 별도)", 3700, [2500, 1190]), ("단위: 백만원", 3700, [2500, 1190]),
+                                   ("억원", 37, [25, 11.8]), ("억원", 37, [25.04, 11.94]), ("천 달러", 100, [50, 45])):
+            with self.subTest(unit=unit, total=total):
+                self.assertTrue(any("components sum" in f for f in self.failures(unit, total, parts)))
+
+    def test_a_correct_or_rounded_sum_passes(self):
+        for unit, total, parts in (("백만원", 3700, [2500, 1200]), ("백만원", 3700, [2500, 1199]), ("억원", 37, [25.1, 11.9]),
+                                   ("억원", 37.0, [25.1, 11.8]), ("천원", 10, [3.3, 3.3, 3.4]), ("원", 100, [50, 49]),
+                                   ("KRW", 3700000000, [2500000000, 1200000000])):
+            with self.subTest(unit=unit, total=total):
+                self.assertEqual(self.failures(unit, total, parts), [])
+
+    def test_a_unit_that_only_ends_like_money_keeps_the_relative_tolerance(self):
+        for unit in ("개 병원", "명", "대", "M/M", "개원", "병원", ""):
+            with self.subTest(unit=unit):
+                self.assertEqual(pg.money_unit(unit), "")
+        self.assertEqual(self.failures("명", 1000, [500, 496]), [])       # 0.4%: inside the documented 0.5%
+        self.assertTrue(self.failures("명", 1000, [500, 490]))            # 1%: outside
 
 
 if __name__ == "__main__":

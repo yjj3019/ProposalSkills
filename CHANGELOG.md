@@ -131,6 +131,19 @@ Fixed
   spellings only the gate knew (`해당 없음`, `unsupported`, `✘`, `✖`, `❌`, `Ｘ`), and the test that compares the two lists
   now runs in both directions. An audit that keeps a product note in `support` (`X.509 지원`) has to move it to `note`
   or into brackets after the code.
+- `proposal_gate.py` did not read `compliance`, the field `requirements-and-evidence.md` tells the author to record in the
+  requirement ledger, so `compliance: non-compliant` on an approved mandatory requirement passed. The field is read as
+  the same state as `support`: `non-compliant` blocks without a buyer-granted exception, and a value outside the five
+  words is INVALID AUDIT.
+- `proposal_gate.py` checked a sum of money with the relative tolerance unless the unit was one of seven spellings, so a
+  total of 3,700 in `백만원` against components of 3,690 passed: ten million won. `천원`, `만원`, `백만원`, `억원`, `조원`,
+  `won`, `￦`, `유로` and the same units with a remark after them (`백만원(VAT 별도)`) are money now. Money in a larger unit
+  may differ by one step of the last place written, which is rounding; `명`, `대`, `M/M` and `%` keep `tolerance`.
+- Documents corrected against the code after reading every reference file: `writing-style.md` and `review-checklist.md`
+  listed ten of the sixteen Korean words `quality_gate.py` searches, and the English list named `leading`, `only`,
+  `instant` and `complete/total coverage`, which the gate does not search (it looks for `leading provider`,
+  `leading solution`, `market-leading`); `review-checklist.md` gave the placeholder `샘플` where the gate searches
+  `샘플텍스트`; `verdict-vocabulary.md` lacked ten tools that print a verdict.
 - Sixteen exit codes had no test. A sample changed the failing code to 0 on the first and the last plain `return 1`,
   `return 2` or `sys.exit` line of each shipped script outside the three gates (64 changes) and ran the root test files
   that name the script: 48 changes failed a test, 16 did not, in `repo_records.py`, `package_plugin.py`,

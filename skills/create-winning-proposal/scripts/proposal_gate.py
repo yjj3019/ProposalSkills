@@ -294,6 +294,9 @@ def validate_schema(data: object) -> list[str]:
         if isinstance(req, dict) and read_support(req.get("support")) is None:
             failures.append(f"requirement {req.get('id', i)} has unreadable support: {req['support']!r} "
                             f"(write one of: {', '.join(SUPPORT_CODES)}; a remark may follow in brackets)")
+        if isinstance(req, dict) and read_compliance(req.get("compliance")) is None:
+            failures.append(f"requirement {req.get('id', i)} has unreadable compliance: {req['compliance']!r} "
+                            f"(allowed: {', '.join(COMPLIANCE_VALUES)})")
         if not isinstance(req, dict) or "strength" not in req:
             continue
         rid = req.get("id", i)
@@ -389,10 +392,48 @@ def _is_finite(value: object) -> bool:
         return False
 
 
-def _tolerance_for(item: dict, value: float, tol: float) -> float:
-    """Choose tolerance by item type: absolute for currency, relative otherwise."""
-    if str(item.get("unit", "")).strip() in CURRENCY_UNITS:
+# Money written in a larger unit (천원, 백만원, 억원) or with another spelling of the currency (won, ￦). These were not in
+# CURRENCY_UNITS, so a total in 백만원 got the relative tolerance: 3,700 against components of 3,690 passed, a gap of
+# ten million won.
+_MONEY_WORDS = {"WON", "KRW", "USD", "EUR", "JPY", "₩", "￦", "$", "€", "¥", "원", "달러", "엔", "유로", "불"}
+_SCALED_MONEY = re.compile(r"(?:^|[\s(/])(?:US\s?)?(천|만|십만|백만|천만|억|십억|백억|천억|조)\s?(?:원|달러|엔|유로|불|KRW|USD|WON)\)?$",
+                           re.IGNORECASE)
+_BASE_MONEY = re.compile(r"(?:^|[\s(/])(?:원|달러|엔|유로)\)?$")
+
+
+def money_unit(unit: object) -> str:
+    """'base' for a currency unit, 'scaled' for money counted in thousands or more, '' for anything else."""
+    text = str(unit if isinstance(unit, str) else "").strip()
+    text = re.split("[(（[]", text, maxsplit=1)[0].strip() or text  # a remark after the unit: 백만원(VAT 별도)
+    if text in CURRENCY_UNITS or text.upper() in _MONEY_WORDS:
+        return "base"
+    if _SCALED_MONEY.search(text):
+        return "scaled"
+    return "base" if _BASE_MONEY.search(text) else ""
+
+
+def _last_place(values) -> float:
+    """One step of the finest decimal place the values are written in, at most 1."""
+    from decimal import Decimal
+    places = 0
+    for value in values:
+        exponent = Decimal(str(value)).normalize().as_tuple().exponent
+        if isinstance(exponent, int) and exponent < 0:
+            places = max(places, min(-exponent, 9))
+    return 10.0 ** -places
+
+
+def _tolerance_for(item: dict, value: float, tol: float, parts: tuple = ()) -> float:
+    """Choose tolerance by item type: absolute for money, relative otherwise.
+
+    Money in its base unit may differ by one unit. Money in a larger unit may differ by one step of the last place written
+    (1 for whole 백만원, 0.1 for 11.9억원): that is rounding, and anything larger is a wrong sum.
+    """
+    kind = money_unit(item.get("unit"))
+    if kind == "base":
         return CURRENCY_ABS_TOLERANCE
+    if kind == "scaled":
+        return _last_place((value, *parts)) * (1 + 1e-9)  # the step itself is allowed; float noise must not decide
     return max(tol * max(abs(value), 1), 1e-9)
 
 
@@ -467,7 +508,8 @@ def check_numbers(entries: object) -> list[str]:
                 continue
             try:
                 total = sum(by_id[p]["value"] for p in parts)
-                delta, allowed = abs(total - item["value"]), _tolerance_for(item, item["value"], tol)
+                delta = abs(total - item["value"])
+                allowed = _tolerance_for(item, item["value"], tol, tuple(by_id[p]["value"] for p in parts))
             except OverflowError:
                 failures.append(f"number {nid} sum or tolerance exceeds the supported finite range")
                 continue
@@ -891,6 +933,20 @@ SUPPORT_READINGS = {
 }
 SUPPORT_CODES = ("O", "부분", "조건부", "X", "N/A", "확인필요")
 _SUPPORT_BY_ALIAS = {alias: code for code, aliases in SUPPORT_READINGS.items() for alias in aliases}
+# requirements-and-evidence.md names the same state `compliance` in the requirement ledger. The gate did not read the field,
+# so `compliance: non-compliant` on an approved requirement passed.
+COMPLIANCE_VALUES = {"compliant": "O", "partially-compliant": "부분", "non-compliant": "X",
+                     "not-applicable": "N/A", "needs-confirmation": "확인필요"}
+
+
+def read_compliance(value: object) -> str | None:
+    """The support code a `compliance` value stands for: '' when absent, None when it is not one of the five words."""
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        return None
+    text = "-".join(value.strip().lower().replace("_", " ").split())
+    return COMPLIANCE_VALUES.get(text) if text else ""
 
 
 def is_unsupported(value: object) -> bool:
@@ -1009,11 +1065,13 @@ def _check_requirements(data: dict) -> list[str]:
             # Review status (approved) and compliance (support/fit) are separate axes. Confirming unsupported
             # status must not become confirmation that a mandatory requirement is satisfied.
             fit = str(item.get("fit", "")).strip().upper()
-            if (is_unsupported(item.get("support")) or fit == "GAP") \
+            if (is_unsupported(item.get("support")) or fit == "GAP"
+                    or read_compliance(item.get("compliance")) == "X") \
                     and not _exception_granted(item.get("exception")):
                 failures.append(
                     f"requirement {item.get('id', '?')} is approved but not met "
-                    f"(support={item.get('support', '')!r}, fit={item.get('fit', '')!r}); "
+                    f"(support={item.get('support', '')!r}, fit={item.get('fit', '')!r}, "
+                    f"compliance={item.get('compliance', '')!r}); "
                     "needs a buyer-granted exception with evidence")
             continue
         # A mandatory requirement leaves the count only with a reason and a named reviewer; "TBD" is neither.

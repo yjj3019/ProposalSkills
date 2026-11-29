@@ -33,7 +33,7 @@ Within tier 1, apply this precedence unless the issuer says otherwise: formal am
 | `response_location` | exact proposal section/table |
 | `evidence_refs` | approved evidence IDs and exact locations |
 | `owner` / `reviewer` | accountable people or roles |
-| `compliance` | compliant, partially-compliant, non-compliant, not-applicable, or needs-confirmation |
+| `compliance` | compliant, partially-compliant, non-compliant, not-applicable, or needs-confirmation (the gate reads this field and the audit field `support`; `non-compliant` on an approved requirement blocks) |
 | `verification` | acceptance test, document, calculation, or reviewer decision |
 | `state` | pending, drafted, needs-review, approved, rejected, not-applicable |
 | `open_question` | exact missing decision or evidence |
