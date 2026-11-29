@@ -5,6 +5,10 @@
     "locale-boundary": {
       "test": "test_full_audit_findings_4.py::TokenNextToKoreanTextTests.test_no_shipped_pattern_puts_a_word_boundary_on_a_token",
       "how": "reads every shipped script and the Markdown patterns of skill_audit.py, and fails on a word boundary or a word-character lookaround in a pattern outside XML markup, re.A patterns and the two listed Korean rules"
+    },
+    "bypass": {
+      "test": "test_gate_integrity.py::UnsupportedSpellingTests.test_the_matrix_and_the_gate_agree_on_every_support_code",
+      "how": "walks every support alias bulk_matrix.py accepts and fails when the gate reads one of them differently, so a code added to one tool and not the other cannot pass as approved"
     }
   }
 }

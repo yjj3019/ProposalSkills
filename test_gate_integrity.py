@@ -1105,5 +1105,54 @@ class BoundedVerificationTests(unittest.TestCase):
         self.assertEqual(block["artifact_hash"], digest_of(doc))
 
 
+class UnsupportedSpellingTests(unittest.TestCase):
+    """An approved requirement whose support cell said "no" in another spelling passed: the multiplication sign, a cross
+    mark, `X(대안 제시)`, `X.` and `지원불가` were not read as unsupported, and an unknown `fit` was simply not GAP."""
+
+    def not_met(self, **fields) -> bool:
+        data = ready_audit()
+        data["requirements"][0].update(fields)
+        return any("approved but not met" in f for f in pg.evaluate(data))
+
+    def test_every_way_of_writing_no_blocks_an_approved_requirement(self):
+        for support in ("×", "✕", "✖", "❌", "X(대안 제시)", "X(미수용)", "X.", "X:", "미지원(로드맵)", "지원불가", "수용불가",
+                        "Not supported", "unsupported"):
+            with self.subTest(support=support):
+                self.assertTrue(self.not_met(support=support, fit=""))
+
+    def test_a_supported_or_not_applicable_cell_is_not_read_as_no(self):
+        for support in ("O", "O 수용", "N/A", "N/A (사유)", "N / A", "해당없음(클라우드 한정)", "XML 지원", "X.509 지원",
+                        "NoSQL 지원", "NAS 지원", "N+1 이중화 지원", "2×10G 지원", "불가피한 경우 제외 지원"):
+            with self.subTest(support=support):
+                self.assertFalse(self.not_met(support=support, fit="STRONG"))
+
+    def test_the_matrix_and_the_gate_agree_on_every_support_code(self):
+        # The guard for the drift itself: bulk_matrix.py knew `×` and the gate did not.
+        import bulk_matrix as bm
+        for alias, code in bm.SUPPORT_ALIASES.items():
+            with self.subTest(alias=alias):
+                self.assertEqual(pg.is_unsupported(alias), code == "X")
+
+    def test_an_unknown_fit_is_a_schema_error_not_a_pass(self):
+        for fit in ("공백", "G", "갭", "GAP(로드맵)", "banana", 3, ["GAP"]):
+            with self.subTest(fit=fit):
+                data = ready_audit()
+                data["requirements"][0]["fit"] = fit
+                self.assertTrue(any("unsupported fit" in f for f in pg.validate_schema(data)))
+        for fit in ("GAP", "gap", " Partial ", "STRONG", "", None):
+            with self.subTest(fit=fit):
+                data = ready_audit()
+                data["requirements"][0]["fit"] = fit
+                self.assertFalse(any("unsupported fit" in f for f in pg.validate_schema(data)))
+
+    def test_the_matrix_refuses_a_fit_it_cannot_read(self):
+        import bulk_matrix as bm
+        row = {"id": "REQ-001", "section": "기능", "item": "로그인", "text": "SSO", "support": "O"}
+        self.assertEqual(bm.normalize(dict(row, fit="공백"), 1)["fit"], "GAP")
+        self.assertEqual(bm.normalize(dict(row), 1)["fit"], "")
+        with self.assertRaisesRegex(ValueError, "unknown fit"):
+            bm.normalize(dict(row, fit="갭"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

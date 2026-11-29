@@ -106,6 +106,20 @@ Fixed
 - `handoff_lint.py` reads a path written as `code` in the file table. `gate_mutation_probe.py` no longer fails on a scratch
   folder it cannot delete after a timeout.
   Regression tests: `test_full_audit_findings_4.py`. Decisions D10 and D11 record the two rules.
+- `proposal_gate.py` accepted an approved requirement whose `support` said "no" in a spelling it did not know: the
+  multiplication sign and the cross marks (`×`, `✕`, `✖`, `❌`), a code with a bracket or a closing full stop or colon
+  (`X(대안 제시)`, `X.`), `지원불가`, `수용불가`, `unsupported`. `bulk_matrix.py` already read `×` as X, so the two tools
+  disagreed about the same row. They now share the codes, and a test compares the lists. `N/A (사유)` was read as
+  unsupported because of its `N`; a not-applicable code followed by a reason is not applicable.
+- `proposal_gate.py`: a `fit` other than `STRONG`, `PARTIAL` or `GAP` is INVALID AUDIT. A value such as `공백` or `G`
+  was not `GAP`, so the approved-but-not-met check did not run. `bulk_matrix.py` rejects a `fit` it cannot read instead of
+  copying it into the sidecar.
+- `references/architecture-review-runner.py` reported the risk "install default still create-winning-proposal" for every
+  installer that names its skills. It reads the default itself. The tracked reports of 2026-08 are unchanged.
+- Documents corrected against the code: `create-best-proposal/SKILL.md` said `build_deck.py` has 12 layouts (15);
+  `bulk-matrix.md` omitted the columns `fit`, `eval_weight`, `win_theme_id`, `risk` and the option `--audit-sidecar`;
+  `deck-production.md` omitted `item_label` of `scoreboard`; `README.en.md` lacked six helper scripts the Korean README
+  lists.
 
 Changed
 - `trigger_eval_run.py`: a timed-out run of a should-trigger prompt is unmeasured, not a miss. The verdict is given only when the

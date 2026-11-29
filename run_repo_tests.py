@@ -7,7 +7,7 @@ from pathlib import Path
 
 # Local machines may lack LibreOffice, Poppler or symlink rights; a larger gap means the suite did not really run.
 DEFAULT_MAX_SKIPPED = 25
-# The committed suite holds 67 test files and runs about 1,100 tests. A removed or renamed file, or one that stops
+# The committed suite holds 70 test files and runs about 1,250 tests. A removed or renamed file, or one that stops
 # defining tests, exits 0 and passes the skip limit, so the run must also reach these floors. Raise them when the
 # suite grows; lower them only together with the deliberate removal that requires it.
 DEFAULT_MIN_TESTS = 1000

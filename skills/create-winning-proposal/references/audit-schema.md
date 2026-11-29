@@ -67,8 +67,13 @@ could yield READY. The following three guard categories close that gap.
   `support: X` (or preserved Korean code `미지원`) or `fit: GAP` with `state: approved` blocks.
   A reviewer confirming unsupported status does not mean fulfillment. Only buyer-granted exceptions count;
   record `exception: {granted_by, evidence: []}`.
-- **Nonacceptance aliases**: `X`, `X 미수용`, `미수용`, `미지원`, `✗`, `부적합` mean the same state;
-  spelling variants cannot evade approval contradiction checks (`N/A`/`해당없음` do not mean unsupported).
+- **Nonacceptance aliases**: `X`, `X 미수용`, `미수용`, `미지원`, `불가`, `지원불가`, `수용불가`, `부적합`, `N`, `NO`,
+  `unsupported`, `Not supported` and the cross marks `✗` `✕` `✖` `×` `❌` mean the same state, also with a bracket or a
+  closing full stop or colon after the code (`X(대안 제시)`, `X.`). `bulk_matrix.py` accepts the same codes, and a test
+  compares the two lists. `N/A`/`해당없음` do not mean unsupported, with or without a reason after them. The list is
+  closed: a spelling outside it (`미 지원`) is not read as unsupported, so use a listed code.
+  `fit` accepts only `STRONG`, `PARTIAL`, `GAP` (case and surrounding spaces ignored); any other value is INVALID AUDIT,
+  because a value that is not `GAP` would skip this check.
   Meta→audit preserves `exception` and `response_refs`.
 - **Response location ≠ evidence**: matrix response locations go in `response_refs`.
   `evidence_refs` contains supporting sources (certificates, test reports, manufacturer replies).

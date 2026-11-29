@@ -285,6 +285,11 @@ def validate_schema(data: object) -> list[str]:
                 failures.append(f"{obj_name}.{key} must be a boolean (got {obj[key]!r})")
     failures += validate_context(data.get("context"))
     for i, req in enumerate(data.get("requirements", []) if isinstance(data.get("requirements"), list) else []):
+        # An unknown fit ('공백', 'G', a number) was not GAP, so the approved-but-not-met check never ran for it.
+        if isinstance(req, dict) and req.get("fit") not in (None, "") \
+                and not (isinstance(req["fit"], str) and req["fit"].strip().upper() in FIT_VALUES):
+            failures.append(f"requirement {req.get('id', i)} has unsupported fit: {req['fit']!r} "
+                            f"(allowed: {', '.join(sorted(FIT_VALUES))})")
         if not isinstance(req, dict) or "strength" not in req:
             continue
         rid = req.get("id", i)
@@ -864,17 +869,35 @@ def _as_str_list(value: object) -> list[str]:
     return []
 
 
-UNSUPPORTED_CODES = {"X", "미지원", "NO", "N", "불가", "미수용", "부적합"}
+UNSUPPORTED_CODES = {"X", "미지원", "NO", "N", "불가", "미수용", "부적합", "지원불가", "수용불가", "UNSUPPORTED"}
+NOT_APPLICABLE_CODES = ("N/A", "NA", "해당없음", "해당 없음")
+# Every cross a person types for "no". bulk_matrix.py read the multiplication sign as X while this gate did not, so a row the
+# matrix counted as unsupported was accepted here as approved.
+CROSS_MARKS = "✗✘✕✖×❌Ｘ"
+FIT_VALUES = frozenset({"STRONG", "PARTIAL", "GAP"})
 
 
 def is_unsupported(value: object) -> bool:
-    """Determine whether support notation means unsupported. Treat 'X', 'X 미수용', '미수용', and '✗' as aliases so notation cannot bypass approval consistency checks. 'N/A' (not applicable) is not unsupported."""
+    """Determine whether support notation means unsupported.
+
+    'X', 'X 미수용', '미수용', '✗', '×', 'X(대안 제시)', 'X.' and '지원불가' are one state, so notation cannot bypass the
+    approval consistency check. Not applicable is not unsupported, with or without a reason after it ('N/A (사유)').
+    """
     if not isinstance(value, str):
         return False
-    text = value.strip().upper().replace("✗", "X").replace("Ｘ", "X")
-    if not text or text in {"N/A", "NA", "해당없음", "해당 없음"}:
+    text = value.strip().upper()
+    for mark in CROSS_MARKS:
+        text = text.replace(mark, "X")
+    text = re.sub(r"\s*/\s*", "/", text)
+    if not text:
         return False
-    tokens = {t.strip(" ()[]·-") for t in re.split(r"[\s/,]+", text)}
+    for code in NOT_APPLICABLE_CODES:
+        if text.startswith(code) and not text[len(code):len(code) + 1].isalnum():
+            return False
+    if text.startswith("NOT SUPPORTED"):
+        return True
+    # A bracket ends a code ('X(대안 제시)'); a full stop or colon only at the end of one, so 'X.509 지원' stays a product name.
+    tokens = {t.strip(" ·-.:;") for t in re.split(r"[\s/,()\[\]]+", text)}
     return bool({t for t in tokens if t} & {c.upper() for c in UNSUPPORTED_CODES})
 
 

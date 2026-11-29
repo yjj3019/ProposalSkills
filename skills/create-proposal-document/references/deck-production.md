@@ -65,7 +65,7 @@ check renders for obscured schedule information and insufficient contrast.
 | `staff` | Staff profiles | `people[{name,role,grade,years,certs[],mm}]` |
 | `cards` | Differentiators/benefits/three-part logic | `items[{title,value,desc[],evidence}]` — 2~4 columns |
 | `bullets` | Text lists (minimize) | `items[]` — always warns; splitting warning beyond 450 characters |
-| `scoreboard` | Head-to-head comparison at a glance | `a_name`, `b_name`, `rows[{item,a,b,win}]` (`win` = `a`/`b`/`=`, at most 10 rows), `rule` (the verdict rule, required) — a three-position track marks the winner; the tally is printed under the rows |
+| `scoreboard` | Head-to-head comparison at a glance | `a_name`, `b_name`, `item_label` (heading of the item column, default `항목`), `rows[{item,a,b,win}]` (`win` = `a`/`b`/`=`, at most 10 rows), `rule` (the verdict rule, required) — a three-position track marks the winner; the tally is printed under the rows |
 | `triage` | Which option first, for which situation | `columns[{head,models,items[{situation,evidence}]}]`, 2~3 columns |
 | `weights` | Shares of a whole (evaluation points, effort) | `segments[{label,pct,note}]`, at most 5, `pct` must add to 100 |
 | `closing` | Closing | `title`, `lead` |

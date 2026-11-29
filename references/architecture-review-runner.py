@@ -77,7 +77,9 @@ def collect_evidence() -> dict:
     build_audit = exists("skills", "create-best-proposal", "scripts", "build_audit_from_meta.py")
     bulk = exists("skills", "create-best-proposal", "scripts", "bulk_matrix.py")
     fixtures = list((SKILLS / "create-best-proposal" / "fixtures").glob("*")) if best else []
-    default_install = "create-winning-proposal" in install and "DEFAULT_NAME" in install
+    # Whether the installer's default is the governance layer instead of the flagship. Looking for the two words anywhere
+    # in the file was true for every installer that names its skills, so the risk was reported after the default changed.
+    default_install = re.search(r"""(?m)^DEFAULT_NAME\s*=\s*["']create-winning-proposal["']""", install) is not None
     dual_axis = "readiness" in score and "quality_score" in score
     playbook = exists("skills", "create-best-proposal", "references", "master-playbook.md")
     # relative path coupling in best skill docs

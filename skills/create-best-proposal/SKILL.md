@@ -279,7 +279,7 @@ Each finding: fact to change / owner / deadline / approval / sections to update 
 | `fixtures/audit_ready_financial.json` | Financial submission-ready golden fixture (SI-B4) |
 | `fixtures/audit_decision_memo.json` | no-bid DECISION_MEMO_ONLY golden fixture |
 | `fixtures/meta_sample.json` | Meta input example |
-| `../create-proposal-document/scripts/build_deck.py` | slides.json → PPTX (12 layouts, fixed tokens) |
+| `../create-proposal-document/scripts/build_deck.py` | slides.json → PPTX (15 layouts, fixed tokens) |
 | `../create-proposal-document/scripts/deck_check.py` | Layout lint + LibreOffice render + render block |
 | `../create-proposal-document/fixtures/e2e-mini-rfp/` | End-to-end golden mini RFP → slides.json → meta.json |
 
