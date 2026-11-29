@@ -85,6 +85,9 @@ def main(argv: list[str] | None = None) -> int:
     except zipfile.BadZipFile:
         print("Cannot read file: not a ZIP package (encrypted or DRM-protected, or corrupt); NOT INSPECTED", file=sys.stderr)
         return 2
+    except KeyError as exc:  # quality_gate refuses a package without its required parts, or with a DTD, this way
+        print(f"Cannot read file: {str(exc.args[0])[:200] if exc.args else 'package part missing'}; NOT INSPECTED", file=sys.stderr)
+        return 2
     except (OSError, UnicodeDecodeError, ValueError) as exc:
         print(f"Cannot read file: {type(exc).__name__}", file=sys.stderr)
         return 2

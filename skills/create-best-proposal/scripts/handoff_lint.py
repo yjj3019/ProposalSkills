@@ -40,6 +40,7 @@ def lint_handoff(text: str, root: Path) -> list[str]:
     if not rows:
         problems.append("no file table rows (`| path | sha256 |`): the note is not tied to any file")
     for rel, expected in rows:
+        rel = rel.strip().strip("`").strip()  # a path is often written as `code` in a Markdown table
         target = (root / rel).resolve()
         if root.resolve() not in target.parents:
             problems.append(f"STALE? {rel}: path leaves the root")

@@ -15,7 +15,8 @@ for _cand in (_HERE.parent.parent / "create-winning-proposal" / "scripts",
     if (_cand / "proposal_gate.py").is_file():
         sys.path.insert(0, str(_cand))
         break
-from proposal_gate import _is_placeholder, _unique_json_members, evaluate, readiness, validate_schema  # noqa: E402
+from proposal_gate import (MANDATORY_STRENGTHS, _is_placeholder, _unique_json_members, evaluate, readiness,  # noqa: E402
+                           requirement_strength, validate_schema)
 
 
 def readiness_dimensions(d: dict) -> list[tuple[str, bool]]:
@@ -27,12 +28,14 @@ def readiness_dimensions(d: dict) -> list[tuple[str, bool]]:
     elig = d.get("eligibility", [])
     return [
         ("bid_decision", d.get("bid_decision") in {"bid", "conditional-bid"}),
+        # Which requirement is mandatory and which attachment is required is the gate's definition (a missing flag means
+        # yes). Reading the flags directly showed these two dimensions as done while the gate blocked on them.
         ("requirements_approved", bool(reqs) and all(
             r.get("state") == "approved" and r.get("evidence_refs")
-            for r in reqs if r.get("mandatory"))),
+            for r in reqs if requirement_strength(r) in MANDATORY_STRENGTHS)),
         ("no_unresolved_tokens", not d.get("unresolved_tokens")),
         ("no_source_conflicts", not d.get("source_conflicts")),
-        ("attachments_present", all(a.get("present") for a in atts if a.get("required"))),
+        ("attachments_present", all(a.get("present") is True for a in atts if a.get("required", True) is not False)),
         ("no_open_defects", all(
             x.get("status") == "closed"
             for x in d.get("defects", []) if x.get("severity") in {"critical", "major"})),

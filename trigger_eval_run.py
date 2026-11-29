@@ -229,6 +229,8 @@ def decide(events: Iterable[dict], names: list[str], host: Host, max_calls: int)
             if not seen:
                 raise
             return None, tools, "timeout"
+        if not isinstance(event, dict):
+            continue  # a line that is JSON but not an object (a bare number or string) is not an event
         seen = True
         for call in host.calls(event):
             tools.append(call.tool)
@@ -332,7 +334,7 @@ def run_once(host: Host, prompt: str, names: list[str], model: str | None, timeo
             if close:
                 close()  # stops the process as soon as the decision is known, before the workspace is removed
             return skill, None, tools, ended
-    except (OSError, TimeoutError, ValueError) as exc:
+    except Exception as exc:  # noqa: BLE001 - an event shape this tool does not know is an unmeasured run, never a crash
         return None, f"{type(exc).__name__}: {exc}", [], "error"
 
 
@@ -419,8 +421,8 @@ def compare_main(paths: list[Path], min_rate: float, max_false: float) -> int:
         if not isinstance(before, dict) or not isinstance(after, dict):
             raise ValueError("a report is a JSON object written by --report")
         result = compare_reports(before, after, min_rate, max_false)
-    except (OSError, ValueError, TypeError, AttributeError) as exc:
-        print(f"TRIGGER-COMPARE: NOT VERIFIED ({type(exc).__name__}: {exc})")
+    except (OSError, ValueError, TypeError, AttributeError, RecursionError) as exc:
+        print(f"TRIGGER-COMPARE: NOT VERIFIED ({type(exc).__name__}: {str(exc)[:160]})")
         return EXIT["NOT VERIFIED"]
     counts = result["counts"]
     print(f"pairs {counts['pairs']}: pass/pass {counts['pass_pass']}, fail/pass {counts['fail_pass']}, "
@@ -477,9 +479,14 @@ def main(argv: list[str] | None = None, launch: Launch | None = None) -> int:
     if args.compare:
         return compare_main(args.compare, args.min_rate, args.max_false_rate)
     launch = launch or launch_host  # looked up now so a test can replace it
-    cases = load_cases(args.cases)
-    names = list(cases)
-    rows = expectations(cases, args.skill, entry_skills(args.skills_dir, names), args.prompt_set == "holdout")
+    try:
+        cases = load_cases(args.cases)
+        names = list(cases)
+        rows = expectations(cases, args.skill, entry_skills(args.skills_dir, names), args.prompt_set == "holdout")
+    except (OSError, ValueError, TypeError, AttributeError, RecursionError) as exc:
+        # exit 1 means FAIL, a measured result; an unreadable cases file measured nothing
+        print(f"TRIGGER-EVAL: NOT VERIFIED (cannot read the cases file: {type(exc).__name__})")
+        return EXIT["NOT VERIFIED"]
     if args.kind != "all":
         rows = [r for r in rows if bool(r["expect"]) == (args.kind == "positive")]
     hosts = list(HOSTS.values()) if args.host == "all" else [HOSTS[args.host]]
@@ -521,11 +528,27 @@ def main(argv: list[str] | None = None, launch: Launch | None = None) -> int:
                 print(f"[{mark['verdict']}] {host.name} | {row['owner']} | expect {row['expect'] or 'no skill'} | "
                       f"rate {mark['rate']} | timeouts {mark['timeouts']} | {row['prompt'][:60]}", flush=True)
 
-    threads = [threading.Thread(target=work, args=(h,)) for h in hosts if h.name not in missing]
+    def guarded(host: Host) -> None:
+        try:
+            work(host)
+        except Exception as exc:  # noqa: BLE001
+            # A worker that dies leaves no rows. Without this one the other hosts' rows alone decided the verdict,
+            # and a run in which one host was never measured printed PASS.
+            with lock:
+                results.append({"host": host.name, "owner": "-", "prompt": "-", "expect": None, "verdict": "NOT VERIFIED",
+                                "rate": None, "errors": [f"worker stopped: {type(exc).__name__}: {exc}"[:200]], "runs": 0,
+                                "completed": 0, "used": [], "timeouts": 0, "first_tools": []})
+                print(f"[NOT VERIFIED] {host.name}: the run stopped ({type(exc).__name__})", flush=True)
+
+    threads = [threading.Thread(target=guarded, args=(h,)) for h in hosts if h.name not in missing]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join()
+    for host in hosts:  # every host asked for has at least one row, or the verdict is not about it
+        if not any(r["host"] == host.name for r in results):
+            results.append({"host": host.name, "owner": "-", "prompt": "-", "expect": None, "verdict": "NOT VERIFIED", "rate": None,
+                            "errors": ["no result recorded"], "runs": 0, "completed": 0, "used": [], "timeouts": 0, "first_tools": []})
     verdict = overall(results)
     for host in hosts:
         mine = [r for r in results if r["host"] == host.name]
@@ -538,12 +561,17 @@ def main(argv: list[str] | None = None, launch: Launch | None = None) -> int:
         print(f"{host.name}: {overall(mine) if mine else 'NOT VERIFIED'} ({passed}/{len(mine)} prompts pass{unmeasured}{mean})")
         if positives and not any(r["used"] for r in positives):
             print(f"note: {host.name} used no repository skill on any positive prompt; check the skills load for this CLI")
+    unwritten = False
     if args.report:
-        args.report.write_text(json.dumps({"verdict": verdict, "runs": args.runs, "max_calls": args.max_calls, "control": args.control,
-                                           "results": results},
-                                          ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        try:
+            args.report.write_text(json.dumps({"verdict": verdict, "runs": args.runs, "max_calls": args.max_calls,
+                                               "control": args.control, "results": results},
+                                              ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        except OSError as exc:  # the runs are paid for: print the verdict, and say the report is missing
+            unwritten = True
+            print(f"the report could not be written to {args.report} ({type(exc).__name__})", file=sys.stderr)
     print(f"TRIGGER-EVAL: {verdict} ({sum(r['verdict'] == 'PASS' for r in results)}/{len(results)} prompts pass)")
-    return EXIT[verdict]
+    return max(EXIT[verdict], EXIT["NOT VERIFIED"]) if unwritten else EXIT[verdict]
 
 
 if __name__ == "__main__":

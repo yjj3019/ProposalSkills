@@ -160,7 +160,7 @@ def claim_output(out: Path) -> str | None:
         state = json.loads((out / "render_state.json").read_text(encoding="utf-8"))
         if isinstance(state, dict) and state.get("tool") == TOOL:
             return None
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         pass
     return f"{out} is not empty and was not created by render_delta: use a new or empty folder (nothing was deleted)"
 
@@ -216,7 +216,9 @@ def to_pngs(pdf: Path, pages_dir: Path, dpi: int) -> list[Path]:
             raise RuntimeError(run.stderr.strip()[:200])
         for number, produced in enumerate(sorted(pages_dir.glob("p-*.png"), key=lambda p: int(p.stem.split("-")[-1])), 1):
             produced.rename(pages_dir / f"page-{number:02d}.png")
-    return sorted(p for p in pages_dir.glob("page-*.png") if OWN_PAGE.match(p.name))
+    # By page number, not by name: "page-100.png" sorts before "page-11.png", which gave slide 11 the picture of
+    # page 100 in every deck of 100 pages or more.
+    return sorted((p for p in pages_dir.glob("page-*.png") if OWN_PAGE.match(p.name)), key=lambda p: int(p.stem.split("-")[-1]))
 
 
 def sheet_names(base: str, tiles: int, per_sheet: int = 12) -> list[str]:
@@ -287,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
     state_file = out / "render_state.json"
     try:
         state = json.loads(state_file.read_text(encoding="utf-8")) if state_file.is_file() else {}
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         print("NOT INSPECTED: cannot read render state (nothing was changed)", file=sys.stderr)
         return 2
     if not valid_state(state):
@@ -342,6 +344,23 @@ def _finish(a, out: Path, state_file: Path, state: dict, env: dict, staged: list
             print(f"NOT INSPECTED: {path} changed or has no recorded content hash; use a new output folder (nothing was changed)",
                   file=sys.stderr)
             return 2
+    # The sheets are built from the staged pages, in the temporary folder, before anything in the output folder is
+    # touched. Built in place, a failure (Pillow missing, an unreadable page) left the pages installed and no state file:
+    # a traceback, and a folder this tool then refused as "not created by render_delta".
+    staged_sheets: dict[str, list[Path]] = {"changed_sheet": [], "sheet": []}
+    if staged:
+        sheet_dir = staged[0].parent.parent / "sheets"
+        try:
+            if changed:
+                staged_sheets["changed_sheet"] = contact_sheet.build_sheets(
+                    [staged[n - 1] for n in changed], sheet_dir / "changed_sheet.png", cols=4, thumb=480, per_sheet=12,
+                    labels=[str(n) for n in changed])
+            if rewrite_full:
+                staged_sheets["sheet"] = contact_sheet.build_sheets(staged, sheet_dir / "sheet.png", cols=4, thumb=480, per_sheet=12)
+        except Exception as exc:  # noqa: BLE001 - Pillow raises its own types for an image it cannot read
+            print(f"NOT INSPECTED: the contact sheet could not be built ({type(exc).__name__}); nothing was changed",
+                  file=sys.stderr)
+            return 2
     try:
         pages = install_pages(staged, out / "pages", state.get("pages", []), state.get("page_hashes"))
     except FileExistsError as exc:
@@ -349,13 +368,8 @@ def _finish(a, out: Path, state_file: Path, state: dict, env: dict, staged: list
         return 2
     for name in to_delete:
         (out / name).unlink(missing_ok=True)
-    changed_sheets: list[Path] = []
-    sheets: list[Path] = []
-    if changed:
-        changed_sheets = contact_sheet.build_sheets([pages[n - 1] for n in changed], out / "changed_sheet.png", cols=4, thumb=480,
-                                                    per_sheet=12, labels=[str(n) for n in changed])
-    if rewrite_full:
-        sheets = contact_sheet.build_sheets(pages, out / "sheet.png", cols=4, thumb=480, per_sheet=12)
+    changed_sheets = [Path(shutil.copyfile(p, out / p.name)) for p in staged_sheets["changed_sheet"]]
+    sheets = [Path(shutil.copyfile(p, out / p.name)) for p in staged_sheets["sheet"]]
     created = kept + [p.name for p in changed_sheets + sheets]
     retained_hashes = {name: sheet_hashes[name] for name in kept if isinstance(sheet_hashes, dict) and name in sheet_hashes}
     retained_hashes.update({p.name: file_sha256(p) for p in changed_sheets + sheets})

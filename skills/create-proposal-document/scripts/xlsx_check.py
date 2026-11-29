@@ -9,8 +9,10 @@ Reads the file as a ZIP of XML (standard library only) and reports, per sheet:
            another workbook that the evaluator may not have)
 With --recalc, a copy is converted through LibreOffice using a throwaway profile that forces recalculation of every
 formula on load (by default LibreOffice keeps the stored values of Excel files). The check is then repeated and any
-stored value that differs from the recalculated one is BLOCKED. LibreOffice and Excel can disagree on rare functions,
-so a difference is a lead to review, and a match is not proof that the formula is the right one.
+stored formula result that differs from the recalculated one is BLOCKED (cells without a formula are not compared: a
+text cell stores its number in the string table, which LibreOffice renumbers). LibreOffice and Excel can disagree on
+rare functions, so a difference is a lead to review, and a match is not proof that the formula is the right one. When
+LibreOffice is missing, does not answer or writes nothing, the recalculation is NOT INSPECTED.
 
 Exit codes: 0 pass (warnings possible), 1 blocked, 2 usage error or unreadable file. It does not judge whether a formula
 is the right formula.
@@ -75,7 +77,8 @@ def inspect(path: Path) -> dict:
         for name, hidden, target in listed:
             if target not in names:
                 continue
-            sheet = {"name": name, "hidden": hidden, "formulas": 0, "missing_cache": 0, "errors": [], "ref_formulas": [], "values": {}}
+            sheet = {"name": name, "hidden": hidden, "formulas": 0, "missing_cache": 0, "errors": [], "ref_formulas": [], "values": {},
+                     "formula_cells": set()}
             for cell in parse(z.read(target)).iter():
                 if local(cell) != "c":
                     continue
@@ -87,6 +90,7 @@ def inspect(path: Path) -> dict:
                     sheet["errors"].append(f"{ref}={text}")
                 if formula is not None:
                     sheet["formulas"] += 1
+                    sheet["formula_cells"].add(ref)
                     if "#REF!" in (formula.text or ""):
                         sheet["ref_formulas"].append(ref)
                     if text is None:
@@ -145,10 +149,13 @@ def recalc(path: Path) -> dict | None:
         profile = Path(src) / "profile" / "user"
         profile.mkdir(parents=True)
         (profile / "registrymodifications.xcu").write_text(RECALC_PROFILE, encoding="utf-8")
-        subprocess.run([soffice, f"-env:UserInstallation={(Path(src) / 'profile').as_uri()}", "--headless",
-                        "--convert-to", "xlsx", "--outdir", out, str(copy)], capture_output=True, timeout=180)
-        converted = Path(out) / "in.xlsx"
-        return inspect(converted) if converted.is_file() else None
+        try:
+            subprocess.run([soffice, f"-env:UserInstallation={(Path(src) / 'profile').as_uri()}", "--headless",
+                            "--convert-to", "xlsx", "--outdir", out, str(copy)], capture_output=True, timeout=180)
+            converted = Path(out) / "in.xlsx"
+            return inspect(converted) if converted.is_file() else None
+        except (OSError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile, ElementTree.ParseError):
+            return None  # a renderer that hangs or writes an unreadable file is NOT INSPECTED, not a traceback
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -174,10 +181,15 @@ def main(argv: list[str] | None = None) -> int:
         else:
             blocked_fresh, _ = verdict(fresh)
             blocked += [f"after recalculation: {line}" for line in blocked_fresh]
-            old = {s["name"]: s["values"] for s in report["sheets"]}
+            old = {s["name"]: s for s in report["sheets"]}
             for sheet in fresh["sheets"]:
+                stored = old.get(sheet["name"], {"values": {}, "formula_cells": set()})
                 for ref, value in sheet["values"].items():
-                    before = old.get(sheet["name"], {}).get(ref)
+                    # Only a formula can come out differently. The stored value of a text cell is its number in the
+                    # workbook's string table, which LibreOffice renumbers: comparing those blocked a correct workbook.
+                    if ref not in stored["formula_cells"]:
+                        continue
+                    before = stored["values"].get(ref)
                     if before is not None and not same(before, value):
                         blocked.append(f"sheet '{sheet['name']}' {ref}: stored value {before} differs from recalculated {value}")
     for line in blocked:

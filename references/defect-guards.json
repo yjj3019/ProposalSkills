@@ -1,5 +1,10 @@
 {
   "rule": "A class in defect-ledger.jsonl with `threshold` or more entries needs a guard: a test that fails wherever the class shows, so the next fix is not another patch of one place. List it under `classes` as {\"test\": \"file.py::Class.test_name\", \"how\": \"what the test checks\"}. repo_records.py fails until the guard exists.",
   "threshold": 3,
-  "classes": {}
+  "classes": {
+    "locale-boundary": {
+      "test": "test_full_audit_findings_4.py::TokenNextToKoreanTextTests.test_no_shipped_pattern_puts_a_word_boundary_on_a_token",
+      "how": "reads every shipped script and fails on a word boundary in a pattern outside XML markup and the two listed Korean rules"
+    }
+  }
 }

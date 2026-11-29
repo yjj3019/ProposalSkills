@@ -49,31 +49,34 @@ MAX_UNZIPPED_BYTES = 128 * 1024 * 1024  # zip-bomb guard across all parts of one
 MAX_ZIP_PARTS = 5000
 
 # severity: high = likely credential or identifier; medium = personal/contact data; low = review lead.
+# Token edges are ASCII lookarounds, never \b: Python counts Hangul as word characters, so a key written as
+# `키는 AKIA...입니다` or `토큰glpat-...` has no word boundary and was reported CLEAN.
+_B, _E = r"(?<![A-Za-z0-9_])", r"(?![A-Za-z0-9_])"
 # Family list: AWS, private key, GitHub/GitLab/Slack/Google/npm/OpenAI-style, payment and model-hub tokens are public formats.
 SECRET_PATTERNS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
-    ("aws-access-key", "high", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),  # ASIA: temporary session keys
+    ("aws-access-key", "high", re.compile(_B + r"(?:AKIA|ASIA)[0-9A-Z]{16}" + _E)),  # ASIA: temporary session keys
     ("private-key", "high", re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----")),  # any label: ENCRYPTED, ED25519
-    ("github-token", "high", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}\b|\bgithub_pat_[A-Za-z0-9_]{40,}\b")),
-    ("gitlab-token", "high", re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}")),
-    ("slack-token", "high", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}")),
+    ("github-token", "high", re.compile(_B + r"(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}" + _E + "|" + _B + r"github_pat_[A-Za-z0-9_]{40,}")),
+    ("gitlab-token", "high", re.compile(_B + r"glpat-[A-Za-z0-9_-]{20,}")),
+    ("slack-token", "high", re.compile(_B + r"xox[baprs]-[A-Za-z0-9-]{10,}")),
     ("slack-webhook", "high", re.compile(r"https://hooks\.slack\.com/services/[A-Za-z0-9/]{20,}")),
-    ("payment-live-key", "high", re.compile(r"\b(?:sk|rk)_live_[A-Za-z0-9]{16,}")),
-    ("model-hub-token", "high", re.compile(r"\bhf_[A-Za-z0-9]{30,}\b")),
-    ("openai-style-key", "high", re.compile(r"\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}")),
-    ("google-api-key", "high", re.compile(r"\bAIza[0-9A-Za-z_-]{30,}")),
-    ("npm-token", "high", re.compile(r"\bnpm_[A-Za-z0-9]{20,}\b")),
+    ("payment-live-key", "high", re.compile(_B + r"(?:sk|rk)_live_[A-Za-z0-9]{16,}")),
+    ("model-hub-token", "high", re.compile(_B + r"hf_[A-Za-z0-9]{30,}" + _E)),
+    ("openai-style-key", "high", re.compile(_B + r"sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}")),
+    ("google-api-key", "high", re.compile(_B + r"AIza[0-9A-Za-z_-]{30,}")),
+    ("npm-token", "high", re.compile(_B + r"npm_[A-Za-z0-9]{20,}" + _E)),
     ("hardcoded-credential", "high", re.compile(
-        r"(?i)\b(?:api[_-]?key|secret|password|passwd|token)\b\s*[:=]\s*(?P<q>[\"'])"
-        r"(?!(?:placeholder|example|dummy|changeme|change-me|replace-me|your[-_ ]api[-_ ]key[-_ ]here)\b)"
+        "(?i)" + _B + r"(?:api[_-]?key|secret|password|passwd|token)" + _E + r"\s*[:=]\s*(?P<q>[\"'])"
+        r"(?!(?:placeholder|example|dummy|changeme|change-me|replace-me|your[-_ ]api[-_ ]key[-_ ]here)(?![A-Za-z0-9_]))"
         r"(?:(?!(?P=q))\S){8,}(?P=q)")),
     ("connection-string-password", "high", re.compile(
-        r"\b[a-z][a-z0-9+.-]{2,15}://[^\s:/@]+:"
+        _B + r"[a-z][a-z0-9+.-]{2,15}://[^\s:/@]+:"
         r"(?!(?:password|passwd|pass|pwd|secret|changeme|x{3,}|\*+|<[^>\s]*>|\{[^}\s]*\})@)"  # documentation placeholders
         r"[^\s/@]{3,}@[^\s/]+", re.I)),
 )
 
 SECRET_PATTERNS_BY_KIND = {name: pattern for name, _, pattern in SECRET_PATTERNS}
-EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b")
+EMAIL_RE = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9_])")
 PHONE_RE = re.compile(r"(?<![\d-])01[016789][-. ]?\d{3,4}[-. ]?\d{4}(?![\d-])")
 RRN_RE = re.compile(r"(?<!\d)(\d{2})(\d{2})(\d{2})[- ]?([1-8])(\d{6})(?!\d)")
 CARD_RE = re.compile(r"(?<![\d-])(?:\d{4}[- ]?){3}\d{4}(?![\d-])")

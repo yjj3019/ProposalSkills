@@ -137,7 +137,7 @@ def resolve_output_spec(raw: object, profile: str | None) -> dict:
     spec: dict = {"source": source.strip()}
     if "canvas" in raw:
         canvas = raw["canvas"]
-        if canvas not in KNOWN_CANVASES:
+        if not isinstance(canvas, str) or canvas not in KNOWN_CANVASES:
             raise ValueError(f"output_spec.canvas 모르는 값 {canvas!r} (known: {', '.join(sorted(KNOWN_CANVASES))})")
         if canvas not in SUPPORTED_CANVASES:
             raise ValueError(f"지정 캔버스 {canvas}는 이 생성기가 그리지 않는다(16:9 그리드 전용) "

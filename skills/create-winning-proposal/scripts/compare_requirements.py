@@ -76,7 +76,7 @@ def main() -> int:
             json.dump(result, stream, ensure_ascii=False, indent=2)
         print(f"REVIEW-REQUIRED: {len(result['changes'])} changes")
         return 0
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         print(f"Comparison failed: {type(exc).__name__}", file=sys.stderr)
         return 2
 

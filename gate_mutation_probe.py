@@ -268,7 +268,9 @@ def baseline(root: Path, scratch: Path, tests: tuple[str, ...], timeout: int) ->
 def run_probe(root: Path, mutations: tuple[Mutation, ...], *, jobs: int = 2, timeout: int = 600,
               check_baseline: bool = True) -> tuple[list[Result], str]:
     """Return (results, baseline_error). results are empty when the baseline fails."""
-    with tempfile.TemporaryDirectory(prefix="gate-probe-") as scratch_name:
+    # After a timeout the killed interpreter can still hold a file for a moment on Windows; failing to delete the scratch
+    # folder then ended the probe with a traceback and exit 1, the code that means "a mutation survived".
+    with tempfile.TemporaryDirectory(prefix="gate-probe-", ignore_cleanup_errors=True) as scratch_name:
         scratch = Path(scratch_name)
         if check_baseline:
             tests = tuple(sorted({t for m in mutations for t in m.tests}))

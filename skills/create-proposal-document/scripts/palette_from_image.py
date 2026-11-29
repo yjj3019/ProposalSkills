@@ -151,6 +151,8 @@ def palette_from_file(path: Path) -> tuple[dict, str | None]:
     theme = None
     if isinstance(data, dict) and isinstance(data.get("meta"), dict):
         theme = data["meta"].get("theme")
+        if theme is not None and not isinstance(theme, str):
+            raise ValueError("meta.theme must be a string")
         data = data["meta"].get("palette") or {}
     if isinstance(data, dict) and isinstance(data.get("palette"), dict):
         data = data["palette"]
@@ -185,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"PALETTE: {'PROBLEMS' if problems else 'OK'} ({len(problems)})")
             return 1 if problems else 0
         palette, notes = derive(dominant_colors(args.image), defaults)
-    except (OSError, ValueError, UnicodeDecodeError, ImportError) as exc:
+    except (OSError, ValueError, UnicodeDecodeError, ImportError, RecursionError) as exc:
         print(f"Cannot read input: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
     problems = check_palette({**defaults, **palette})

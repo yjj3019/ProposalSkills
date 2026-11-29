@@ -130,9 +130,12 @@ def _true(value: object) -> bool:
 
 
 # Placeholder evidence/hashes: 'TBD' and '[NEEDS INPUT]' are not evidence.
+# 미정 is the word itself ("미정", "금액 미정", "일정미정"), not the last two syllables of a three-syllable name:
+# "김미정 주무관" named a real reviewer and was refused as a placeholder. A name is one Hangul syllable, then 미정,
+# at the start of a word.
 _PLACEHOLDER_RE = re.compile(
     r"(?:^|[^A-Za-z])(?:tbd|tba|todo|n/?a|xxx+|\?\?+|lorem|placeholder|dummy)(?:$|[^A-Za-z])"
-    r"|needs\s*input|입력\s*요망|미정(?!산)|추후|확인\s*필요|○○○|OOO",
+    r"|needs\s*input|입력\s*요망|(?:(?<![가-힣])|(?<=[가-힣]{2}))미정(?!산)|추후|확인\s*필요|○○○|OOO",
     re.IGNORECASE)
 
 
@@ -231,7 +234,7 @@ def validate_schema(data: object) -> list[str]:
         if _enum_ok(defect.get("severity"), {"critical", "major"}) and defect.get("status") == "closed":
             if not _evidence_ok(defect.get("closure_evidence")):
                 failures.append(f"defect {defect.get('id', '?')} lacks closure evidence")
-            if not defect.get("reviewer"):
+            if _is_placeholder(defect.get("reviewer")):  # "TBD" names nobody who closed it
                 failures.append(f"defect {defect.get('id', '?')} lacks closure reviewer")
             if not is_iso_datetime(defect.get("closed_at")):
                 failures.append(f"defect {defect.get('id', '?')} lacks ISO closed_at")
@@ -797,7 +800,8 @@ disclosed defaults to true. Evaluation is not always a total of 100: technical 9
             continue
         seen_chain = {cid}
         node = parent
-        while node is not None:
+        # The chain ends at an ancestor that is not in the ledger; that ancestor's own entry reports the unknown parent.
+        while node is not None and node in by_id:
             if node in seen_chain:
                 failures.append(f"evaluation criterion {cid} has a cyclic parent chain")
                 item["_bad_parent"] = True
@@ -899,7 +903,8 @@ def _check_bid_decision(data: dict) -> list[str]:
         if not data["bid_conditions"]:
             failures.append("conditional-bid requires conditions")
         for condition in data["bid_conditions"]:
-            if not condition.get("owner") or not condition.get("deadline") \
+            # An owner is someone who can be held to the deadline: "미정" or "TBD" is nobody.
+            if _is_placeholder(condition.get("owner")) or not condition.get("deadline") \
                     or not _true(condition.get("accepted")):
                 failures.append(f"bid condition {condition.get('id', '?')} is not accepted")
             elif not deadline_in_future(condition["deadline"]):
@@ -944,7 +949,9 @@ def _check_requirements(data: dict) -> list[str]:
                     f"(support={item.get('support', '')!r}, fit={item.get('fit', '')!r}); "
                     "needs a buyer-granted exception with evidence")
             continue
-        if item.get("state") == "not-applicable" and item.get("rationale") and item.get("reviewer"):
+        # A mandatory requirement leaves the count only with a reason and a named reviewer; "TBD" is neither.
+        if item.get("state") == "not-applicable" and not _is_placeholder(item.get("rationale")) \
+                and not _is_placeholder(item.get("reviewer")):
             continue
         failures.append(f"requirement {item.get('id', '?')} is not approved")
     if mode == "submission" and mandatory_count == 0:

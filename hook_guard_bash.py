@@ -459,7 +459,7 @@ def main(stdin=None) -> int:
     raw = (stdin or sys.stdin).read()
     try:
         command = json.loads(raw).get("tool_input", {}).get("command", "")
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, RecursionError):  # any other exit code than 2 lets the command run
         print("Blocked: hook input is not valid JSON", file=sys.stderr)
         return 2
     if not isinstance(command, str):

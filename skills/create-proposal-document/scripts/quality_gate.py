@@ -93,7 +93,8 @@ BANNED_EXCEPTIONS = {
 # Technical terms that contain a marker word and are not an unresolved slot: '미정의 동작' (undefined behaviour),
 # 'placeholder 속성' (the HTML attribute). The bare words still block.
 MARKER_EXCEPTIONS = {
-    "미정": [r"미정의\s*(?:동작|값|변수|함수|참조|오류|심볼|기호|타입|형식)", r"미정산"],
+    # The last pattern is a three-syllable name (김미정, 박미정) in a staffing table: one syllable, then 미정, at the start of a word.
+    "미정": [r"미정의\s*(?:동작|값|변수|함수|참조|오류|심볼|기호|타입|형식)", r"미정산", r"(?<![가-힣])[가-힣]미정"],
     "placeholder": [r"placeholder\s*(?:속성|attribute|텍스트\s*속성|=)", r"(?:입력란|input|textarea|필드)(?:의)?\s*placeholder"],
 }
 
