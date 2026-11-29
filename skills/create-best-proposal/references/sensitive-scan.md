@@ -28,7 +28,9 @@ Plain text and code files, plus the text of `.pptx`, `.docx`, `.xlsx`, and Hanco
 inline strings and cell comments, chart caches, print headers, standard and custom properties, plus shape and
 sheet names, alternative text, reviewer names and link addresses). Text split across runs is
 joined first, so a number cannot hide between two formatting runs. In a folder, every file that is text is read
-whatever its name (`.env`, key files, logs, scripts); images and other binaries are not listed. XML with DTD/entity declarations is
+whatever its name (`.env`, key files, logs, scripts); images and other binaries are not listed. A UTF-16 text file
+with an unknown suffix (Windows PowerShell 5.1 output) looks binary and is left out of a folder walk: name it on the
+command line, where it is reported as UNSCANNED, or save it as UTF-8. XML with DTD/entity declarations is
 refused, and unzipped size and part count are capped.
 
 ## What it cannot tell you

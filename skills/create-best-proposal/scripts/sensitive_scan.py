@@ -263,8 +263,8 @@ def _xml_text(data: bytes) -> str:
     """Every text node and every typed attribute of one XML part, without resolving entities.
 
     Office splits one visible string across many runs, so the text of a paragraph, a shared string or a cell comment
-    becomes one line: a number cannot hide between two runs. A paragraph inside another (a text box) belongs to the
-    outer one and is read once. Text outside any paragraph (a cell value, a property, a print header, an inline
+    becomes one line: a number cannot hide between two runs. A paragraph inside another (a text box) is a line of
+    its own and is read once. Text outside any paragraph (a cell value, a property, a print header, an inline
     string) is one line per node. An earlier version read a fixed list of tags and so missed inline strings, cell
     comments and custom properties.
     """
@@ -284,12 +284,27 @@ def _xml_text(data: bytes) -> str:
                 lines.append(element.get("Target"))  # a mailto: or intranet address behind a link
             return
         if local(element) in PARAGRAPH_TAGS:
-            lines.append("".join(node.text for node in element.iter() if node.text and node.text.strip()))
-            for node in element.iter():
-                if node is not element:
-                    for key, value in node.attrib.items():
+            # A paragraph's line is its own runs only. A paragraph nested in it (a text box, or the second copy Word
+            # keeps as a fallback) is a line of its own: glued together, "…5" + "010-…" would hide the number.
+            pieces: list[str] = []
+            nested: list[ElementTree.Element] = []
+
+            def own(node: ElementTree.Element) -> None:
+                if node.text and node.text.strip():
+                    pieces.append(node.text)
+                for child in node:
+                    if local(child) in PARAGRAPH_TAGS:
+                        nested.append(child)
+                        continue
+                    for key, value in child.attrib.items():
                         if key.rsplit("}", 1)[-1] in TEXT_ATTRIBUTES and value.strip():
                             lines.append(value)
+                    own(child)
+
+            own(element)
+            lines.append("".join(pieces))
+            for child in nested:
+                walk(child)
             return
         if element.text and element.text.strip():
             lines.append(element.text)

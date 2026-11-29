@@ -264,6 +264,19 @@ class ScannerCoverageTests(Workspace):
                             + "</w:t></w:r></w:p></w:txbxContent></w:pict></w:r></w:p>")
         self.assertEqual(self.kinds(doc)[0], ["email"])
 
+    def test_nested_paragraphs_are_separate_lines(self):
+        phone = "010-1234-5678"
+        box = "<w:txbxContent><w:p><w:r><w:t>{}</w:t></w:r></w:p></w:txbxContent>"
+        # Word writes a text box twice (Choice and Fallback); glued together the two numbers would touch.
+        twice = fixtures.docx(self.tmp / "w.docx", "<w:p><w:r><w:pict>" + box.format(phone) + box.format(phone) + "</w:pict></w:r></w:p>")
+        self.assertEqual(set(self.kinds(twice)[0]), {"mobile-phone"})
+        after_digit = fixtures.docx(self.tmp / "d.docx", "<w:p><w:r><w:pict><w:txbxContent><w:p><w:r><w:t>제5</w:t></w:r></w:p>"
+                                    "<w:p><w:r><w:t>" + phone + "</w:t></w:r></w:p></w:txbxContent></w:pict></w:r></w:p>")
+        self.assertEqual(self.kinds(after_digit)[0], ["mobile-phone"])
+        comment = fixtures.xlsx(self.tmp / "c.xlsx", {"xl/comments1.xml": "<comments><commentList><comment><text><r><t>담당 5</t></r>"
+                                                      "<r><t> " + phone + "</t></r></text></comment></commentList></comments>"})
+        self.assertEqual(self.kinds(comment)[0], ["mobile-phone"])
+
     def test_a_number_split_across_runs_is_still_joined(self):
         phone = "010-1234-5678"
         deck = fixtures.pptx(self.tmp / "r.pptx", {"ppt/slides/slide1.xml": phone})  # one run per character
@@ -454,7 +467,10 @@ class ReviewRunnerTests(Workspace):
         data = json.loads((self.tmp / "out" / "architecture-review-10x.json").read_text(encoding="utf-8"))
         self.assertEqual(data["meta"]["root"], "<repo root>")
         for name in ("architecture-review-10x.json", "architecture-review-10x.md"):
-            self.assertNotIn(REPO.name + os.sep, (self.tmp / "out" / name).read_text(encoding="utf-8").replace("/", os.sep))
+            text = (self.tmp / "out" / name).read_text(encoding="utf-8")
+            self.assertNotIn(str(REPO), text)
+            self.assertNotIn(REPO.as_posix(), text)
+            self.assertNotIn(json.dumps(str(REPO))[1:-1], text)
 
 
 class MatrixInputTests(Workspace):
