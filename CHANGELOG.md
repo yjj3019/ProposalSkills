@@ -144,6 +144,14 @@ Fixed
   `instant` and `complete/total coverage`, which the gate does not search (it looks for `leading provider`,
   `leading solution`, `market-leading`); `review-checklist.md` gave the placeholder `샘플` where the gate searches
   `샘플텍스트`; `verdict-vocabulary.md` lacked ten tools that print a verdict.
+- `references/architecture-review-runner.py` read the 14-line root `score_completeness.py` as the scorer, so the evidence
+  `dual_axis` was False on every run and two scores were lowered; it now reads the implementation. Its status check looked
+  for the bare word `READY` in the unified gate, and its backlog table and diagram were fixed text that named a default
+  installer and a missing `--explain` after both had changed; they are built from the evidence of the run. The two
+  tracked reports are the record of the earlier run and are not regenerated.
+- Two tests could pass without checking anything when their list came back empty (`test_every_shipped_skill_still_loads`,
+  `test_text_files_contain_no_nul_bytes`); each asserts the size of its list first. Found by a scan of every test for
+  assertions that sit under a condition, compare a value with itself, or discard a result.
 - Sixteen exit codes had no test. A sample changed the failing code to 0 on the first and the last plain `return 1`,
   `return 2` or `sys.exit` line of each shipped script outside the three gates (64 changes) and ran the root test files
   that name the script: 48 changes failed a test, 16 did not, in `repo_records.py`, `package_plugin.py`,

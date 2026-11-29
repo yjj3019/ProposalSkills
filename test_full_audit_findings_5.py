@@ -171,5 +171,43 @@ class SkillToolExitCodeTests(Workspace):
         self.assertNotIn('"palette"', out)
 
 
+class ArchitectureRunnerEvidenceTests(unittest.TestCase):
+    """The runner says its findings are checks against the files. It read the 14-line root entry point as the scorer, so
+    `dual_axis` was False on every run, and its backlog table and diagram were fixed text that named a default installer
+    and a missing option long after both had changed."""
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("audit5_runner", REPO / "references" / "architecture-review-runner.py")
+        cls.runner = importlib.util.module_from_spec(spec)
+        sys.modules["audit5_runner"] = cls.runner
+        spec.loader.exec_module(cls.runner)
+        cls.data = cls.runner.run_all()
+        cls.report = cls.runner.render_markdown(cls.data)
+
+    def test_the_scorer_that_is_read_is_the_implementation(self):
+        evidence = self.data["meta"]["evidence"]
+        self.assertTrue(self.runner.SCORER.is_file())
+        self.assertIn("quality_score", self.runner.SCORER.read_text(encoding="utf-8"))
+        self.assertNotIn("quality_score", (REPO / "score_completeness.py").read_text(encoding="utf-8"))
+        self.assertTrue(evidence["dual_axis"])
+        self.assertFalse(evidence["default_install"])
+
+    def test_the_report_says_what_the_evidence_says(self):
+        evidence, means = self.data["meta"]["evidence"], self.data["dimension_means"]
+        self.assertIn("default=flagship", self.report)
+        self.assertNotIn("default=winning", self.report)
+        self.assertNotIn("Default install not flagship", self.report)
+        self.assertNotIn("a4cc4a3", self.report)
+        self.assertNotIn("origin/main", self.report)
+        rows = self.runner.backlog_rows(evidence, means)
+        self.assertEqual(any("Status vocab drift" in row for row in rows), means["consistency"] < 8)
+        flipped = dict(evidence, default_install=True, explain=False, has_vendor=True, rel_count=0)
+        rows = self.runner.backlog_rows(flipped, {"consistency": 9})
+        self.assertEqual(len(rows), 2)
+        self.assertIn("Default install not flagship", rows[1])
+        self.assertEqual(len(self.runner.backlog_rows(dict(flipped, default_install=False, explain=True), {})), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

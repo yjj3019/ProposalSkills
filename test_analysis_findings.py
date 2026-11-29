@@ -350,7 +350,9 @@ class FrontMatterTests(unittest.TestCase):
         self.assertEqual(parse("a:\n  name: x\nb:\n  name: y\n"), {"a": {"name": "x"}, "b": {"name": "y"}})
 
     def test_every_shipped_skill_still_loads(self):
-        for skill in sorted((REPO / "skills").iterdir()):
+        skills = [skill for skill in sorted((REPO / "skills").iterdir()) if (skill / "SKILL.md").is_file()]
+        self.assertEqual(len(skills), 3, "the three shipped skills were not found, so nothing below would be checked")
+        for skill in skills:
             if (skill / "SKILL.md").is_file():
                 with self.subTest(skill=skill.name):
                     self.assertTrue(install_skill.parse_frontmatter((skill / "SKILL.md").read_text(encoding="utf-8")).get("name"))

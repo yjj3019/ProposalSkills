@@ -30,7 +30,9 @@ class AssetTests(unittest.TestCase):
         self.assertEqual(stray, [], "record the license in THIRD-PARTY-NOTICES.md, then allow-list: " + ", ".join(stray))
 
     def test_text_files_contain_no_nul_bytes(self):
-        for name in tracked():
+        names = [name for name in tracked() if Path(name).suffix.lower() in TEXT_SUFFIXES and (REPO / name).is_file()]
+        self.assertGreater(len(names), 100, "git listed almost no text files, so nothing below would be checked")
+        for name in names:
             if Path(name).suffix.lower() in TEXT_SUFFIXES and (REPO / name).is_file():
                 self.assertNotIn(b"\0", (REPO / name).read_bytes()[:4096], name)
 
