@@ -5,6 +5,35 @@ official-directory publication (see `references/marketplace-management.md`).
 
 ## Unreleased
 
+Fixed
+- `quality_gate.py` skipped the cell after every empty styled cell in an XLSX (Excel writes such a cell self-closing), and an
+  empty shared string shifted every later index. Both are read now.
+- `quality_gate.py` did not look for forbidden names in a sheet's tab name, print header or footer, drawings and charts, SmartArt
+  text, the notes and handout masters, shape names and alternative text, link addresses, formulas, or the application and custom
+  properties. It does now. Full-width letters and joining marks (`ＺＥＴＡ`, `ZETA-CORP`) no longer hide a name. Shape names and
+  properties are read by the name check only, and a short name must stand apart from other letters there.
+- `quality_gate.py` passed a document with no readable body text at `--stage submission`, because layout and property text made
+  the old "no text" test unreachable. It now blocks with `[본문 없음]`; a draft still gets the `[NOT INSPECTED]` warning.
+- `quality_gate.py` no longer blocks `미정의 동작`, `미정산` or `placeholder 속성`; the bare markers still block.
+- `proposal_gate.py`: with `PROPOSAL_GATE_NOW` set, a submission audit that would otherwise pass is blocked. The injected clock
+  could turn a passed deadline into a ready verdict. It can still show that a deadline has passed.
+- `proposal_gate.py`: an evidence reference must contain at least two letters or digits (`-` and `x` were accepted), and the
+  package checks `metadata`, `hidden-content` and `stale-customer-data` cannot be `not-applicable` for a submission.
+- `hook_guard_bash.py` denied `cp .env.example .env`, `mv .env.sample .env` and `source .env`; these are allowed again. It now
+  denies `cat < .env`, `cat .e*`, `git add -f .env`, `rm -rf <protected>/*`, `rm -rf <folder>/..` that resolves to a protected
+  folder, `gh repo delete` and `gh pr merge --admin`. `~`, `$HOME`, `$USERPROFILE` and `%USERPROFILE%` follow the depth rule of a
+  written-out profile path, so `rm -rf ~/proj/build` is allowed and `rm -rf ~/Documents` is not. `kill -1 1234` and
+  `git restore --staged .` are allowed; `kill -9 -1` and `git restore .` stay denied.
+- `install_skill.py --force` replaced a locally edited file without a word. It now keeps the edited version beside it as
+  `<name>.local-backup` and names the files.
+- `install_skill.py` front matter: a block list, a wrapped value, a duplicate key and a tab indent raise an error instead of being
+  dropped or misread; a trailing ` # comment` is removed. The shipped skills load unchanged.
+- `deck_check.py`, `xlsx_check.py` and `runtime_check.py` find LibreOffice in its default Windows folder, as `render_delta.py`
+  already did; before, they reported no renderer on a machine that had one.
+- `gate_replay.py` and `gate_mutation_probe.py` put a time limit on their `git` calls and stop with an error when it is reached.
+- `Dockerfile` pins the base image by digest; Dependabot raises it.
+  Regression tests: `test_analysis_findings.py`.
+
 Changed
 - `trigger_eval_run.py`: a timed-out run of a should-trigger prompt is unmeasured, not a miss. The verdict is given only when the
   unmeasured runs cannot change it (two uses and a timeout pass; one use and two timeouts are NOT VERIFIED). `rate` is now the share

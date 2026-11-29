@@ -39,7 +39,10 @@ Gate-hardening rounds and their longer reasoning stay in [gate-hardening-2026-09
 - **Revisit only if:** the host passes the environment or the shell state to the hook.
 - **Lives in:** `hook_guard_bash.py`
 - **Scope of protected folders:** system folders are protected at any depth; a user profile is protected itself and one level below it. A build or temp folder deeper inside a profile, or anywhere on a data drive, is allowed, because agents clean those up constantly.
-- **Pinned by:** `test_audit_residual_risks.py::HookEvasionTests.test_unknown_variables_are_not_guessed`, `test_hook_guard_targets.py::ProtectedTargetTests.test_build_and_temp_folders_inside_a_profile_stay_allowed`
+- **One rule for every spelling of a folder (2026-11-29):** `~`, `$HOME`, `$USERPROFILE` and `%USERPROFILE%` are judged like a written-out profile path, `X/*` is judged as `X`, and `X/sub/..` is resolved first. Before, `rm -rf ~/proj/build` was denied while `rm -rf /home/u1/proj/build` was allowed, and `rm -rf /home/u1/Desktop/*` was allowed while `rm -rf /home/u1/Desktop` was denied. This loosened one older deny (anything below `~`) on purpose.
+- **Deliberately not denied:** a plain `gh pr merge` (routine, approved in the conversation; only `--admin` is denied), `rm -rf` of a dot folder directly under a profile is denied like any folder there (`~/.cache` included: the rule is by depth, not by name), and tools outside the short list (`rsync --delete`, `robocopy /MIR`, `diskpart`, `truncate`, an interpreter one-liner). The guard is a short list of common accidents, not a sandbox.
+- **Secrets file:** reading or copying `.env` is denied; creating it from a template (`cp .env.example .env`) and loading it (`source .env`) are not, because every project setup does the first and the second prints nothing.
+- **Pinned by:** `test_audit_residual_risks.py::HookEvasionTests.test_unknown_variables_are_not_guessed`, `test_hook_guard_targets.py::ProtectedTargetTests.test_build_and_temp_folders_inside_a_profile_stay_allowed`, `test_analysis_findings.py::HookConsistencyTests.test_every_spelling_of_the_home_folder_follows_the_same_depth_rule`
 
 ### D05 The strict JSON reader is copied into each script on purpose
 

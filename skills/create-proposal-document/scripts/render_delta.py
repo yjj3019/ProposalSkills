@@ -48,14 +48,19 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-WINDOWS_SOFFICE = r"C:\Program Files\LibreOffice\program\soffice.exe"
 OWN_SHEET = re.compile(r"^(changed_sheet|sheet)(_\d+)?\.png$")
 OWN_PAGE = re.compile(r"^(page-\d+|p-\d+)\.png$")
 TOOL = "render_delta"
 
 
+# LibreOffice's Windows installer does not add itself to PATH, so a PATH-only lookup reported "no renderer" on a
+# machine that has one. Every script that renders uses this same lookup (pinned by test_analysis_findings.py).
+WINDOWS_SOFFICE = (r"C:\Program Files\LibreOffice\program\soffice.exe",
+                   r"C:\Program Files (x86)\LibreOffice\program\soffice.exe")
+
+
 def find_soffice() -> str | None:
-    return shutil.which("soffice") or shutil.which("libreoffice") or (WINDOWS_SOFFICE if os.path.isfile(WINDOWS_SOFFICE) else None)
+    return shutil.which("soffice") or shutil.which("libreoffice") or next((p for p in WINDOWS_SOFFICE if os.path.isfile(p)), None)
 
 
 def file_sha256(path: Path) -> str:

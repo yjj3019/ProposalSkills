@@ -15,18 +15,32 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
 
 MODULES = ["pptx", "PIL"]
 COMMANDS = [("soffice", "libreoffice"), ("pdftoppm",)]  # any name in a group satisfies it
+# LibreOffice's Windows installer does not add itself to PATH, so a PATH-only lookup reported "no renderer" on a
+# machine that has one. Every script that renders uses this same lookup (pinned by test_analysis_findings.py).
+WINDOWS_SOFFICE = (r"C:\Program Files\LibreOffice\program\soffice.exe",
+                   r"C:\Program Files (x86)\LibreOffice\program\soffice.exe")
+
+
+def find_soffice() -> str | None:
+    return shutil.which("soffice") or shutil.which("libreoffice") or next((p for p in WINDOWS_SOFFICE if os.path.isfile(p)), None)
+
+
+def locate(group: tuple[str, ...]) -> str | None:
+    """The executable for a command group, found the way the scripts that run it find it."""
+    return find_soffice() if "soffice" in group else next((shutil.which(n) for n in group if shutil.which(n)), None)
 
 
 def missing(python_only: bool = False) -> list[str]:
     absent = [f"python:{name}" for name in MODULES if importlib.util.find_spec(name) is None]
     if not python_only:
-        absent += [f"command:{group[0]}" for group in COMMANDS if not any(shutil.which(n) for n in group)]
+        absent += [f"command:{group[0]}" for group in COMMANDS if not locate(group)]
     return absent
 
 
@@ -43,7 +57,7 @@ def probe(python_only: bool = False) -> list[str]:
             failures.append("probe:pptx")
     if not python_only:
         for group in COMMANDS:
-            executable = next((shutil.which(n) for n in group if shutil.which(n)), None)
+            executable = locate(group)
             if executable:
                 try:
                     result = subprocess.run([executable, "-v" if group[0] == "pdftoppm" else "--version"],

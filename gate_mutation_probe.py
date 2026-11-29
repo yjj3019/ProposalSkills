@@ -82,7 +82,7 @@ MUTATIONS: tuple[Mutation, ...] = (
              "    return False\n\n\ndef _evidence_ok",
              "TBD / needs-input strings must never count as evidence"),
     Mutation("evidence-needs-real-string", PROPOSAL,
-             "    return any(isinstance(v, str) and not _is_placeholder(v) for v in values)",
+             '    return any(isinstance(v, str) and not _is_placeholder(v) and len(re.sub(r"[\\W_]+", "", v)) >= 2 for v in values)',
              "    return len(values) > 0",
              "evidence lists need at least one non-placeholder string"),
     Mutation("exception-needs-evidence", PROPOSAL,
@@ -169,8 +169,12 @@ def tracked_files(root: Path) -> list[Path]:
     """Files to copy: tracked plus untracked-but-not-ignored files (a new test must be probed before it is
     committed), else every file outside caches when this is not a git checkout."""
     if (root / ".git").exists():
-        out = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-                             cwd=str(root), capture_output=True)
+        try:
+            out = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                                 cwd=str(root), capture_output=True, timeout=120)
+        except subprocess.TimeoutExpired:
+            # Falling back to "every file" would copy ignored and local files into the probe and hide the cause.
+            raise SystemExit("gate_mutation_probe: git ls-files did not finish in 120s")
         if out.returncode == 0:
             names = [n for n in out.stdout.decode("utf-8", "replace").split("\0") if n]
             return [root / n for n in names if (root / n).is_file()]

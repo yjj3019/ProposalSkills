@@ -21,6 +21,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import re
 import shutil
 import subprocess
@@ -334,11 +335,21 @@ def lint(prs, *, max_pages: int | None, exclude_cover_toc: bool, min_font: float
     return items
 
 
+# LibreOffice's Windows installer does not add itself to PATH, so a PATH-only lookup reported "no renderer" on a
+# machine that has one. Every script that renders uses this same lookup (pinned by test_analysis_findings.py).
+WINDOWS_SOFFICE = (r"C:\Program Files\LibreOffice\program\soffice.exe",
+                   r"C:\Program Files (x86)\LibreOffice\program\soffice.exe")
+
+
+def find_soffice() -> str | None:
+    return shutil.which("soffice") or shutil.which("libreoffice") or next((p for p in WINDOWS_SOFFICE if os.path.isfile(p)), None)
+
+
 def render(pptx: Path, png_dir: Path | None) -> tuple[list[str], dict]:
     """Convert with soffice to PDF, compare page counts, optionally produce PNG thumbnails; return (items, evidence)."""
     items: list[str] = []
     evidence: dict = {"tool": "", "pdf_pages": None, "png": []}
-    soffice = shutil.which("soffice") or shutil.which("libreoffice")
+    soffice = find_soffice()
     if not soffice:
         items.append(f"{NOTE} LibreOffice(soffice) 없음 — PDF 렌더 미수행. 사람이 PowerPoint에서 렌더 확인")
         return items, evidence

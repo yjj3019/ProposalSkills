@@ -23,7 +23,7 @@ class RuntimeCheckTests(unittest.TestCase):
         self.assertFalse(any(item.startswith("command:") for item in absent))
 
     def test_full_check_reports_each_missing_command_group_once(self):
-        with mock.patch("importlib.util.find_spec", return_value=object()), mock.patch("shutil.which", return_value=None):
+        with mock.patch("importlib.util.find_spec", return_value=object()), mock.patch("shutil.which", return_value=None),                 mock.patch.object(runtime_check, "WINDOWS_SOFFICE", ()):  # the default install folder is looked up as well
             absent = runtime_check.missing()
         self.assertEqual(absent, ["command:soffice", "command:pdftoppm"])
 

@@ -55,8 +55,15 @@ def load_function(path: Path, name: str, label: str):
     return function
 
 
+GIT_TIMEOUT_SECONDS = 60
+
+
 def seed_documents(repo: Path) -> list[dict]:
-    done = subprocess.run(["git", "-C", str(repo), "ls-files", "*.json"], capture_output=True, text=True)
+    try:
+        done = subprocess.run(["git", "-C", str(repo), "ls-files", "*.json"], capture_output=True, text=True,
+                              timeout=GIT_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired as exc:  # a hung git must not be read as "not a repository"
+        raise ReplayError(f"git ls-files did not finish in {GIT_TIMEOUT_SECONDS}s") from exc
     names = done.stdout.split("\n") if done.returncode == 0 and done.stdout.strip() else \
         [str(p.relative_to(repo)) for p in sorted(repo.rglob("*.json"))]
     seeds = []
@@ -114,7 +121,11 @@ def outcome(function, data):
 def old_version(args, repo: Path, tmp: Path) -> Path:
     if args.old_file:
         return args.old_file
-    done = subprocess.run(["git", "-C", str(repo), "show", f"{args.old_ref}:{args.target}"], capture_output=True)
+    try:
+        done = subprocess.run(["git", "-C", str(repo), "show", f"{args.old_ref}:{args.target}"], capture_output=True,
+                              timeout=GIT_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired as exc:
+        raise ReplayError(f"git show did not finish in {GIT_TIMEOUT_SECONDS}s") from exc
     if done.returncode != 0:
         raise ReplayError(f"git show {args.old_ref}:{args.target} failed: {done.stderr.decode('utf-8', 'replace').strip()[:160]}")
     path = tmp / Path(args.target).name

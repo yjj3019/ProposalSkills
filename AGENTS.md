@@ -77,7 +77,7 @@ the unified gate unable to locate sibling gates and breaks the submission-decisi
 
 Existing installations are skipped: `Skip (exists)` means the files match this release, and `Skip (outdated)` means
 they differ. Report an outdated install and add `--force` to update it. An update removes files that an earlier
-install recorded in `.install-manifest.json` and this release dropped, unless they were edited. Other user files are preserved.
+install recorded in `.install-manifest.json` and this release dropped, unless they were edited. A released file that was edited locally is replaced, and the edited version is kept beside it as `<name>.local-backup`. Other user files are preserved.
 
 ## Post-installation checks
 

@@ -235,6 +235,19 @@ def _prune_removed(target: Path, previous: dict[str, str], current: dict[str, st
     return kept
 
 
+BACKUP_SUFFIX = ".local-backup"
+
+
+def _locally_edited(installed: Path, source: Path, recorded: str | None) -> bool:
+    """True when the installed file is neither this release's file nor the file an earlier install wrote.
+
+    Without a manifest entry (an install older than the manifest) an old release file cannot be told from an edited
+    one, so it is kept too: a spare copy costs less than a lost edit.
+    """
+    actual = _sha256(installed)
+    return actual != _sha256(source) and actual != recorded
+
+
 def outdated_files(target: Path) -> list[str]:
     """Released files that are missing from an install or differ from this source."""
     released, _ = skill_release(target.name)
@@ -273,10 +286,22 @@ def install(root: Path, name: str = DEFAULT_NAME, force: bool = False) -> Path:
     previous = read_manifest(target)
     # Update only released source files; do not delete separate user files or copy local ones.
     released, refused = skill_release(name)
+    backed_up: list[str] = []
     for relative in released:
         destination = target / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
+        if destination.is_file() and _locally_edited(destination, source / relative, previous.get(relative.as_posix())):
+            # --force replaces the file so the install is one consistent release; the user's version is kept beside it.
+            backup = destination.with_name(destination.name + BACKUP_SUFFIX)
+            if backup.is_symlink():
+                raise SystemExit(f"Backup path is a symlink: {backup}")
+            shutil.copy2(destination, backup)
+            backed_up.append(relative.as_posix())
         shutil.copy2(source / relative, destination)
+    if backed_up:
+        shown = ", ".join(backed_up[:5]) + (" ..." if len(backed_up) > 5 else "")
+        print(f"NOTE: {name}: {len(backed_up)} locally edited file(s) replaced; your version is kept as "
+              f"<name>{BACKUP_SUFFIX}: {shown}", file=sys.stderr)
     if refused:
         shown = ", ".join(refused[:5]) + (" ..." if len(refused) > 5 else "")
         print(f"NOTE: {name}: {len(refused)} local file(s) not installed: {shown}", file=sys.stderr)
@@ -315,6 +340,16 @@ def parse_frontmatter(text: str) -> dict[str, Any]:
     return _parse_simple_yaml(match.group(1))
 
 
+def _strip_yaml_comment(value: str) -> str:
+    """Drop a trailing ` # comment`. Inside quotes a `#` is text; in a plain value YAML starts a comment at ` #`."""
+    if value[:1] in {'"', "'"}:
+        closing = value.find(value[0], 1)
+        if closing > 0 and value[closing + 1:].lstrip().startswith("#"):
+            return value[:closing + 1]
+        return value
+    return re.split(r"\s+#", value, maxsplit=1)[0].rstrip() if not value.startswith("#") else ""
+
+
 def _parse_simple_yaml(text: str) -> dict[str, Any]:
     """Minimal indented YAML subset for skill metadata (no PyYAML dependency)."""
     root: dict[str, Any] = {}
@@ -323,14 +358,23 @@ def _parse_simple_yaml(text: str) -> dict[str, Any]:
         if not raw.strip() or raw.lstrip().startswith("#"):
             continue
         indent = len(raw) - len(raw.lstrip(" "))
+        # What this subset cannot read must stop the load. Each of these used to be dropped or misread without a
+        # word: a list became an empty mapping, a wrapped line vanished, and the second of two equal keys won.
+        if raw[indent:indent + 1] == "\t":
+            raise ValueError("Unsupported YAML: tab indentation; indent with spaces")
+        if raw.lstrip(" ").startswith("- ") or raw.strip() == "-":
+            raise ValueError("Unsupported YAML: block list; write a JSON list on one line, e.g. key: [\"a\", \"b\"]")
         if ":" not in raw:
-            continue
+            raise ValueError(f"Unsupported YAML: line without a key ({raw.strip()[:40]!r}); "
+                             "a value must stay on one line, quoted if needed")
         key, _, rest = raw.lstrip(" ").partition(":")
         key = key.strip()
-        value = rest.strip()
+        value = _strip_yaml_comment(rest.strip())
         while stack and indent <= stack[-1][0]:
             stack.pop()
         parent = stack[-1][1]
+        if key in parent:
+            raise ValueError(f"Duplicate YAML key: {key}")
         if value == "":
             child: dict[str, Any] = {}
             parent[key] = child
