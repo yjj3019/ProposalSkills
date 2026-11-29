@@ -1216,6 +1216,40 @@ class UnsupportedSpellingTests(unittest.TestCase):
             bm.normalize(dict(row, fit="갭"), 1)
 
 
+class NothingAsEvidenceTests(unittest.TestCase):
+    """evidence_refs of `없음`, `none`, `자료 없음` or `확인 예정` counted as evidence: the placeholder rule knew TBD and
+    미정 and took every other word for a reference."""
+
+    NOTHING = ("no", "none", "null", "unknown", "pending", "n.a.", "not available", "Not Yet", "to be provided",
+               "To be confirmed", "없음", "없 음", "(없음)", "없음.", "해당없음", "자료 없음", "증빙 없음", "근거없음", "담당자 없음",
+               "미확보", "미제출", "모름", "예정", "확인 예정", "제출 예정", "검토 중")
+    NAMED = ("장애 없음 확인서 2026-05", "미상환 채무 없음 확인서", "예정공정표 v2", "검토 회의록 2026-06-01",
+             "진행 중 과제 목록.xlsx", "김미정 주무관", "no-reply 메일 접수증", "proposal.pptx#slide-18", "QNA-12 회신")
+
+    def test_a_cell_that_says_nothing_exists_is_not_evidence(self):
+        for value in self.NOTHING:
+            with self.subTest(value=value):
+                self.assertFalse(pg._evidence_ok([value]))
+                data = ready_audit()
+                data["requirements"][0]["evidence_refs"] = [value]
+                self.assertTrue(any("approved without evidence_refs" in f for f in pg.evaluate(data)))
+
+    def test_a_reference_that_contains_such_a_word_is_still_a_reference(self):
+        for value in self.NAMED:
+            with self.subTest(value=value):
+                self.assertTrue(pg._evidence_ok([value]))
+        self.assertTrue(pg._evidence_ok(["없음", "견적서 v3"]))  # one real reference is enough
+
+    def test_an_exception_granted_by_nobody_is_not_an_exception(self):
+        data = ready_audit()
+        data["requirements"][0].update(support="X", exception={"granted_by": "없음", "evidence": ["QNA-12 회신"]})
+        self.assertTrue(any("approved but not met" in f for f in pg.evaluate(data)))
+        data["requirements"][0]["exception"] = {"granted_by": "발주처 사업담당", "evidence": ["확인 예정"]}
+        self.assertTrue(any("approved but not met" in f for f in pg.evaluate(data)))
+        data["requirements"][0]["exception"] = {"granted_by": "발주처 사업담당", "evidence": ["QNA-12 회신"]}
+        self.assertFalse(any("approved but not met" in f for f in pg.evaluate(data)))
+
+
 class MoneyUnitSumTests(unittest.TestCase):
     """A total written in 백만원, 천원, 억원, 만원, `won` or `￦` was not money to the gate, so its sum was checked with the
     relative tolerance: 3,700백만원 against components of 3,690백만원 passed, a gap of ten million won."""

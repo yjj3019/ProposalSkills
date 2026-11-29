@@ -126,6 +126,10 @@ MUTATIONS: tuple[Mutation, ...] = (
              '    return _SUPPORT_BY_ALIAS.get(head) or next((_SUPPORT_BY_ALIAS[t] for t in head.split() '
              'if t in _SUPPORT_BY_ALIAS), None)',
              "a cell that only contains a word for yes ('지원 안 함') is not a yes"),
+    Mutation("nothing-is-not-evidence", PROPOSAL,
+             '    if _NOTHING_RE.fullmatch(value.strip().strip("()[]<>.-·:;!~ \\t")):\n        return True',
+             '    if False:\n        return True',
+             "a cell that says there is no evidence, or that it will come later, is not evidence"),
     Mutation("scaled-money-sum-is-absolute", PROPOSAL,
              '    if kind == "scaled":\n        return _last_place',
              '    if False:\n        return _last_place',

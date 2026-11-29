@@ -225,6 +225,10 @@ could yield READY. The following three guard categories close that gap.
   `defects[].reviewer`, `bid_conditions[].owner`, and the `rationale` and `reviewer` of a `not-applicable` requirement.
   The words block inside a longer sentence too (`추후 확장을 고려한 구조` is refused: reword it). A name is not a
   placeholder: `김미정 주무관` is accepted.
+  A cell that as a whole says there is nothing, or that it will come later, is a placeholder too: `없음`, `자료 없음`,
+  `증빙 없음`, `해당없음`, `미확보`, `모름`, `예정`, `확인 예정`, `검토 중`, `no`, `none`, `null`, `unknown`, `pending`,
+  `not available`, `to be provided`. Only the whole cell is matched, so `장애 없음 확인서 2026-05` and `예정공정표 v2`
+  stay references. The gate cannot tell whether a named reference exists or proves the claim; a person checks that.
 - **Strict booleans**: `accepted`, `present`, `cleared`, `verified`, `inspected`,
   `owner_approved`, `met`, `curable`, `mandatory`, `required` accept only JSON `true`/`false`.
   Strings such as `"yes"`/`"pending"`/`"no"` mean INVALID AUDIT (exit 2).

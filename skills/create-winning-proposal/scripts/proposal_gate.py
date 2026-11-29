@@ -139,8 +139,21 @@ _PLACEHOLDER_RE = re.compile(
     re.IGNORECASE)
 
 
+# A cell that says, as a whole, that there is nothing or that it will come later. '없음', 'none', '자료 없음' and
+# '확인 예정' filled evidence_refs and counted as evidence. Only the whole cell is matched: '장애 없음 확인서 2026-05'
+# names a document and stays.
+_NOTHING_RE = re.compile(
+    r"(?:no|none|null|nil|unknown|pending|n\.?a\.?|not\s+(?:available|applicable|yet|provided|determined|confirmed)"
+    r"|to\s+be\s+(?:provided|determined|confirmed|added|supplied)"
+    r"|(?:자료|증빙|근거|증적|해당|첨부|문서|파일|내용|사유|담당자?|검토자?|승인자?)?\s*(?:없\s*음|없다|없습니다|미확보|미제출|미첨부|미비|미상|모름)"
+    r"|(?:확인|제출|첨부|보완|확보|작성|추가|검토|승인|협의|발급)?\s*(?:예정|대기|진행\s*중|중))",
+    re.IGNORECASE)
+
+
 def _is_placeholder(value: object) -> bool:
     if not isinstance(value, str) or not value.strip():
+        return True
+    if _NOTHING_RE.fullmatch(value.strip().strip("()[]<>.-·:;!~ \t")):
         return True
     return _PLACEHOLDER_RE.search(value) is not None
 

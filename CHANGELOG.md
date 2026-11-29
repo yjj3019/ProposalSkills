@@ -152,6 +152,12 @@ Fixed
 - Two tests could pass without checking anything when their list came back empty (`test_every_shipped_skill_still_loads`,
   `test_text_files_contain_no_nul_bytes`); each asserts the size of its list first. Found by a scan of every test for
   assertions that sit under a condition, compare a value with itself, or discard a result.
+- `proposal_gate.py` counted `없음`, `자료 없음`, `증빙 없음`, `해당없음`, `확인 예정`, `미확보`, `no`, `none`, `null`,
+  `pending` and `to be provided` as evidence, and as the name of the person who granted an exception: the placeholder
+  rule knew `TBD` and `미정` and took every other word for a reference. A cell that as a whole says there is nothing, or
+  that it will come later, is a placeholder now. A reference that contains such a word (`장애 없음 확인서 2026-05`) is
+  not affected. Found by replacing every string of the ready fixtures with a wrong value and listing the fields where the
+  gate still said ready; every field with a fixed set of values was already refused.
 - Sixteen exit codes had no test. A sample changed the failing code to 0 on the first and the last plain `return 1`,
   `return 2` or `sys.exit` line of each shipped script outside the three gates (64 changes) and ran the root test files
   that name the script: 48 changes failed a test, 16 did not, in `repo_records.py`, `package_plugin.py`,
