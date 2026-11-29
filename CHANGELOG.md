@@ -77,6 +77,10 @@ Fixed
   - `edit_preservation.py` passed an edit that changed `총3명` to `총5명`, or `SFR-001은` to `DAR-001은`.
   - `proposal_gate.py`, `check_decision_answer.py` and `quality_gate.py` refused a reviewer, owner or staff member named 김미정
     as the placeholder `미정`.
+  - `skill_audit.py` reported CLEAN for `curl ... | bash로 설치한다`, `base64 -d로 푼다` and four more instruction patterns in a
+    Korean skill.
+- `sensitive_scan.py` did not read a credential whose name is part of a longer identifier (`db_password = "..."`,
+  `client_secret`, `SECRET_KEY`).
 - `proposal_gate.py` accepted `TBD` as the reviewer who closed a critical defect, as the reason and reviewer that take a
   mandatory requirement out of the count, and as the owner of a bid condition. A criterion whose parent's parent is not in the
   ledger ended the gate with a KeyError.
@@ -93,7 +97,8 @@ Fixed
   own. The shape's text is counted and its place is reported as NOT INSPECTED; `tidy_audit.py` also reports text inside a
   group, which it does not measure.
 - `trigger_eval_run.py`: an unreadable cases file exited 1 (FAIL) and is NOT VERIFIED now; a host whose worker stopped left no
-  row and the run could print PASS, and now gets a NOT VERIFIED row; a report that cannot be written is said so (exit 2).
+  row and the run could print PASS, and now gets a NOT VERIFIED row; a run that printed no event at all passed a near-miss
+  prompt as "no skill used" and is an error now; a report that cannot be written is said so (exit 2).
 - `revert_proof.py` counted a test file that only timed out on the old code as proof.
 - Exit 2 instead of a traceback: a slide `type` that is not text (`deck_story_check.py`, `deck_stage_gate.py`), deeply nested
   JSON in seven more tools, a package the reader refuses (`plain_language_check.py`), unexpected `gh` output

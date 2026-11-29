@@ -423,7 +423,7 @@ class PlanTests(unittest.TestCase):
 
         def idle(host, prompt, model, workspace, timeout):
             hosts.append(host.name)
-            return iter([])
+            return iter([{"type": "turn.completed"}])  # the turn ended without a tool call; no event at all is an error
         code, text = self.main("--yes", "--host", "all", "--kind", "positive", "--runs", "1", "--control", "neutral-descriptions",
                                "--max-invocations", "100", launch=idle)
         self.assertEqual(set(hosts), {"codex", "grok"})

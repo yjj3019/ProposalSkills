@@ -89,7 +89,7 @@ Gate-hardening rounds and their longer reasoning stay in [gate-hardening-2026-09
 - **Decision:** A pattern for a token made of Latin letters and digits (a requirement ID, a key, an address, a number) ends with `(?<![A-Za-z0-9_])` and `(?![A-Za-z0-9_])`. `\b` stays only in patterns for XML markup and in the two listed places where the rule is about Korean words.
 - **Why:** Python counts Hangul as word characters, so `REQ-001을`, `키는 AKIA...입니다` and `총3명` have no word boundary. The scanner reported CLEAN for a key written in a Korean sentence, the mapping check said a body answered no requirement, and an edit that changed a number passed.
 - **Revisit only if:** the documents these tools read stop being Korean.
-- **Lives in:** `skills/create-best-proposal/scripts/sensitive_scan.py`, `skills/create-proposal-document/scripts/mapping_check.py`, `skills/create-proposal-document/scripts/edit_preservation.py`, `skills/create-proposal-document/scripts/deck_check.py`
+- **Lives in:** `skills/create-best-proposal/scripts/sensitive_scan.py`, `skills/create-proposal-document/scripts/mapping_check.py`, `skills/create-proposal-document/scripts/edit_preservation.py`, `skills/create-proposal-document/scripts/deck_check.py`, `skill_audit.py`
 - **Pinned by:** `test_full_audit_findings_4.py::TokenNextToKoreanTextTests.test_no_shipped_pattern_puts_a_word_boundary_on_a_token`
 
 ### D11 A ledger text that contains an unresolved marker is unresolved; a name is not a marker

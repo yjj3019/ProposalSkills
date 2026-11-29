@@ -224,7 +224,7 @@ def decide(events: Iterable[dict], names: list[str], host: Host, max_calls: int)
         try:
             event = next(iterator)
         except StopIteration:
-            return None, tools, "stream-end"
+            return None, tools, "stream-end" if seen else "no-events"
         except TimeoutError:
             if not seen:
                 raise
@@ -330,6 +330,10 @@ def run_once(host: Host, prompt: str, names: list[str], model: str | None, timeo
             workspace = make_workspace(Path(tmp) / "workspace", host.places, skills_dir, rfp, neutral)
             events = launch(host, prompt, model, workspace, timeout)
             skill, tools, ended = decide(events, names, host, max_calls)
+            if ended == "no-events":
+                # No object event at all: the CLI printed nothing this tool can read. For a near-miss prompt that
+                # used to count as "no skill used", a pass earned by silence.
+                return None, "the CLI produced no event", [], "error"
             close = getattr(events, "close", None)
             if close:
                 close()  # stops the process as soon as the decision is known, before the workspace is removed

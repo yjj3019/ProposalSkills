@@ -66,7 +66,8 @@ SECRET_PATTERNS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     ("google-api-key", "high", re.compile(_B + r"AIza[0-9A-Za-z_-]{30,}")),
     ("npm-token", "high", re.compile(_B + r"npm_[A-Za-z0-9]{20,}" + _E)),
     ("hardcoded-credential", "high", re.compile(
-        "(?i)" + _B + r"(?:api[_-]?key|secret|password|passwd|token)" + _E + r"\s*[:=]\s*(?P<q>[\"'])"
+        # the name may carry a prefix or end in _key: db_password, client_secret, SECRET_KEY were not read
+        r"(?i)(?<![A-Za-z0-9])(?:[A-Za-z0-9]+[_-])*(?:api[_-]?key|secret|password|passwd|token)(?:[_-]key)?" + _E + r"\s*[:=]\s*(?P<q>[\"'])"
         r"(?!(?:placeholder|example|dummy|changeme|change-me|replace-me|your[-_ ]api[-_ ]key[-_ ]here)(?![A-Za-z0-9_]))"
         r"(?:(?!(?P=q))\S){8,}(?P=q)")),
     ("connection-string-password", "high", re.compile(

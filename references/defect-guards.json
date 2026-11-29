@@ -4,7 +4,7 @@
   "classes": {
     "locale-boundary": {
       "test": "test_full_audit_findings_4.py::TokenNextToKoreanTextTests.test_no_shipped_pattern_puts_a_word_boundary_on_a_token",
-      "how": "reads every shipped script and fails on a word boundary in a pattern outside XML markup and the two listed Korean rules"
+      "how": "reads every shipped script and the Markdown patterns of skill_audit.py, and fails on a word boundary or a word-character lookaround in a pattern outside XML markup, re.A patterns and the two listed Korean rules"
     }
   }
 }
