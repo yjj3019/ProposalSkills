@@ -8,7 +8,7 @@
     },
     "bypass": {
       "test": "test_gate_integrity.py::UnsupportedSpellingTests.test_the_matrix_and_the_gate_agree_on_every_support_code",
-      "how": "walks every support alias bulk_matrix.py accepts and fails when the gate reads one of them differently, so a code added to one tool and not the other cannot pass as approved"
+      "how": "walks every support alias bulk_matrix.py accepts and every spelling the gate reads, and fails when the other tool reads one of them as a different state, so a code added to one tool and not the other cannot pass as approved"
     }
   }
 }

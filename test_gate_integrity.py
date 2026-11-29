@@ -1132,6 +1132,49 @@ class UnsupportedSpellingTests(unittest.TestCase):
         for alias, code in bm.SUPPORT_ALIASES.items():
             with self.subTest(alias=alias):
                 self.assertEqual(pg.is_unsupported(alias), code == "X")
+                self.assertEqual(pg.read_support(alias), code)
+        # ... and the other way: a spelling the gate reads is one the matrix writes down as the same state.
+        gate_side = [(alias, code) for code, aliases in pg.SUPPORT_READINGS.items() for alias in aliases]
+        gate_side += [(code, "X") for code in pg.UNSUPPORTED_CODES] + [(mark, "X") for mark in pg.CROSS_MARKS]
+        for alias, code in gate_side:
+            with self.subTest(gate_alias=alias):
+                self.assertEqual(bm.normalize_support(alias, "R1"), code)
+        self.assertEqual({c for c in bm.SUPPORT_CODES if c}, set(pg.SUPPORT_CODES))
+
+    def unreadable(self, support) -> bool:
+        data = ready_audit()
+        data["requirements"][0]["support"] = support
+        return any("unreadable support" in f for f in pg.validate_schema(data))
+
+    def test_a_support_cell_outside_the_lists_is_refused_not_passed(self):
+        # Each of these said "no" or said nothing the gate knows, and the approved requirement passed as met.
+        for support in ("불가능", "불가함", "미 지원", "지원 안 함", "지원하지 않음", "안됨", "미충족", "없음", "제외", "X표",
+                        "not available", "maybe", "X.509 지원", "지원 예정", 0, 1, False, True, ["X"], {"code": "X"}):
+            with self.subTest(support=support):
+                self.assertTrue(self.unreadable(support))
+                self.assertIsNone(pg.read_support(support))
+                data = ready_audit()
+                data["requirements"][0]["support"] = support
+                self.assertNotEqual(pg.readiness(data, pg.evaluate(data))[1], 0)
+
+    def test_a_listed_code_is_read_with_or_without_a_remark(self):
+        for support, code in (("O", "O"), ("o", "O"), ("O 수용", "O"), ("O(인증서 첨부)", "O"), ("지원.", "O"), ("YES (v2)", "O"),
+                              ("준수", "O"), ("△", "부분"), ("부분 [2단계]", "부분"), ("△ 조건부", "조건부"), ("조건부", "조건부"),
+                              ("N/A", "N/A"), ("N/A (사유)", "N/A"), ("해당 없음", "N/A"), ("-", "N/A"),
+                              ("확인필요", "확인필요"), ("TBD", "확인필요"), ("?", "확인필요"),
+                              ("X", "X"), ("×", "X"), ("미지원(로드맵)", "X"), ("", ""), ("   ", ""), (None, "")):
+            with self.subTest(support=support):
+                self.assertEqual(pg.read_support(support), code)
+                self.assertFalse(self.unreadable(support))
+        data = ready_audit()
+        data["requirements"][0].pop("support", None)
+        self.assertFalse(any("unreadable support" in f for f in pg.validate_schema(data)))
+
+    def test_no_wins_where_a_cell_says_both(self):
+        for support in ("O (일부 미지원)", "지원 / 일부 불가", "부분(나머지 미수용)", "O, X"):
+            with self.subTest(support=support):
+                self.assertEqual(pg.read_support(support), "X")
+                self.assertTrue(self.not_met(support=support, fit="STRONG"))
 
     def test_an_unknown_fit_is_a_schema_error_not_a_pass(self):
         for fit in ("공백", "G", "갭", "GAP(로드맵)", "banana", 3, ["GAP"]):

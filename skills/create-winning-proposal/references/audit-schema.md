@@ -70,8 +70,15 @@ could yield READY. The following three guard categories close that gap.
 - **Nonacceptance aliases**: `X`, `X 미수용`, `미수용`, `미지원`, `불가`, `지원불가`, `수용불가`, `부적합`, `N`, `NO`,
   `unsupported`, `Not supported` and the cross marks `✗` `✕` `✖` `×` `❌` mean the same state, also with a bracket or a
   closing full stop or colon after the code (`X(대안 제시)`, `X.`). `bulk_matrix.py` accepts the same codes, and a test
-  compares the two lists. `N/A`/`해당없음` do not mean unsupported, with or without a reason after them. The list is
-  closed: a spelling outside it (`미 지원`) is not read as unsupported, so use a listed code.
+  compares the two lists in both directions. `N/A`/`해당없음` do not mean unsupported, with or without a reason after them.
+  A word for no wins wherever it stands in the cell (`O (일부 미지원)` is X).
+- **Support is a closed list**: a `support` value is blank, a nonacceptance alias, or one of the codes
+  `O | 부분 | 조건부 | N/A | 확인필요` in a listed spelling (`O`, `○`, `Y`, `YES`, `지원`, `수용`, `FULL`, `준수`, `O 수용`;
+  `부분`, `PARTIAL`, `P`, `◐`, `△`, `부분지원`, `부분수용`, `부분준수`, `△ 부분`; `조건부`, `CONDITIONAL`, `C`, `조건부준수`,
+  `△ 조건부`; `N/A`, `NA`, `해당없음`, `-`; `확인필요`, `TBD`, `?`, `검토`), case ignored. The whole cell must be the code;
+  a remark may follow in brackets (`O(인증서 첨부)`). Anything else (`불가능`, `미 지원`, `지원 안 함`, `X.509 지원`, a
+  number, a list) is INVALID AUDIT: the gate does not guess whether free text means yes, and before this rule such a
+  cell on an approved requirement passed as met. Put the product note in `note` or in brackets.
   `fit` accepts only `STRONG`, `PARTIAL`, `GAP` (case and surrounding spaces ignored); any other value is INVALID AUDIT,
   because a value that is not `GAP` would skip this check.
   Meta→audit preserves `exception` and `response_refs`.

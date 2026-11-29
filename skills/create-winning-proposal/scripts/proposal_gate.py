@@ -290,6 +290,10 @@ def validate_schema(data: object) -> list[str]:
                 and not (isinstance(req["fit"], str) and req["fit"].strip().upper() in FIT_VALUES):
             failures.append(f"requirement {req.get('id', i)} has unsupported fit: {req['fit']!r} "
                             f"(allowed: {', '.join(sorted(FIT_VALUES))})")
+        # A support cell the gate cannot read ('불가능', '지원 안 함') is not one of its words for "no", so it passed as met.
+        if isinstance(req, dict) and read_support(req.get("support")) is None:
+            failures.append(f"requirement {req.get('id', i)} has unreadable support: {req['support']!r} "
+                            f"(write one of: {', '.join(SUPPORT_CODES)}; a remark may follow in brackets)")
         if not isinstance(req, dict) or "strength" not in req:
             continue
         rid = req.get("id", i)
@@ -875,6 +879,18 @@ NOT_APPLICABLE_CODES = ("N/A", "NA", "해당없음", "해당 없음")
 # matrix counted as unsupported was accepted here as approved.
 CROSS_MARKS = "✗✘✕✖×❌Ｘ"
 FIT_VALUES = frozenset({"STRONG", "PARTIAL", "GAP"})
+# What a support cell may say besides "no". The whole cell, up to a bracketed remark, has to be one of these: a cell is not
+# read as supported because the word 지원 occurs in it ('미 지원', '지원 안 함'). bulk_matrix.py keeps the same aliases and
+# a test compares the two lists in both directions.
+SUPPORT_READINGS = {
+    "O": ("O", "○", "Y", "YES", "지원", "수용", "FULL", "준수", "O 수용"),
+    "부분": ("부분", "PARTIAL", "P", "◐", "△", "부분지원", "부분수용", "부분준수", "△ 부분"),
+    "조건부": ("조건부", "CONDITIONAL", "C", "조건부준수", "△ 조건부"),
+    "N/A": ("N/A", "NA", "해당없음", "해당 없음", "-"),
+    "확인필요": ("확인필요", "TBD", "?", "검토"),
+}
+SUPPORT_CODES = ("O", "부분", "조건부", "X", "N/A", "확인필요")
+_SUPPORT_BY_ALIAS = {alias: code for code, aliases in SUPPORT_READINGS.items() for alias in aliases}
 
 
 def is_unsupported(value: object) -> bool:
@@ -899,6 +915,34 @@ def is_unsupported(value: object) -> bool:
     # A bracket ends a code ('X(대안 제시)'); a full stop or colon only at the end of one, so 'X.509 지원' stays a product name.
     tokens = {t.strip(" ·-.:;") for t in re.split(r"[\s/,()\[\]]+", text)}
     return bool({t for t in tokens if t} & {c.upper() for c in UNSUPPORTED_CODES})
+
+
+def read_support(value: object) -> str | None:
+    """The state a support cell records: '' when absent, one of SUPPORT_CODES, or None when it cannot be read.
+
+    "No" is read wherever a listed word for it stands in the cell and wins over anything else ('O (일부 미지원)' is X).
+    Every other state needs the whole cell, up to a bracketed remark, to be a listed code. A cell outside both lists
+    ('불가능', '미 지원', '지원 안 함', a number, a list) is not a blank and not a yes: the gate refuses it.
+    """
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        return None
+    text = value.strip().upper()
+    if not text:
+        return ""
+    if is_unsupported(value):
+        return "X"
+    for mark in CROSS_MARKS:
+        text = text.replace(mark, "X")
+    text = re.sub(r"\s*/\s*", "/", text)
+    for code in NOT_APPLICABLE_CODES:
+        if text.startswith(code) and not text[len(code):len(code) + 1].isalnum():
+            return "N/A"
+    head = " ".join(re.split(r"[(\[（]", text, maxsplit=1)[0].split())
+    if head not in _SUPPORT_BY_ALIAS:
+        head = head.rstrip(" .:;·")
+    return _SUPPORT_BY_ALIAS.get(head)
 
 
 def readiness(data: dict, failures: list[str]) -> tuple[str, int]:

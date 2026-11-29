@@ -123,6 +123,14 @@ Fixed
   six helper scripts the Korean README lists; `iteration-and-handoff.md` showed the attempts of `retry_guard.py` without
   the enclosing object, which the tool refuses; `source-and-visual-evidence.md` gave `compare_requirements.py` without
   its folder; the pre-submission card allowed `n-a` for package checks the gate does not accept as not applicable.
+- `proposal_gate.py` read a support cell as met unless it held one of its words for no, so an approved mandatory requirement
+  with `불가능`, `불가함`, `미 지원`, `지원 안 함`, `안됨`, `미충족`, `없음`, `not available`, a number or a list passed. The
+  cell is now a closed list: blank, a word for no, or one of `O`, `부분`, `조건부`, `N/A`, `확인필요` in a listed spelling,
+  with an optional remark in brackets. Anything else is INVALID AUDIT. The whole cell has to be the code, so `지원 안 함`
+  is not read as `지원`; a word for no wins where a cell says both (`O (일부 미지원)`). `bulk_matrix.py` gained the
+  spellings only the gate knew (`해당 없음`, `unsupported`, `✘`, `✖`, `❌`, `Ｘ`), and the test that compares the two lists
+  now runs in both directions. An audit that keeps a product note in `support` (`X.509 지원`) has to move it to `note`
+  or into brackets after the code.
 - Sixteen exit codes had no test. A sample changed the failing code to 0 on the first and the last plain `return 1`,
   `return 2` or `sys.exit` line of each shipped script outside the three gates (64 changes) and ran the root test files
   that name the script: 48 changes failed a test, 16 did not, in `repo_records.py`, `package_plugin.py`,
