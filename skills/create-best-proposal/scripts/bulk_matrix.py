@@ -99,6 +99,8 @@ def load_rows(path: Path) -> list[dict[str, Any]]:
         if path.suffix.lower() == ".json":
             raise
         text = raw.decode("cp949")  # Excel on Korean Windows saves "CSV" in the system code page
+    # As read_text() did: line ends become one newline, so a quoted multi-line cell keeps a single line break.
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     if path.suffix.lower() == ".json":
         data = json.loads(text, object_pairs_hook=_unique_json_members)
         if isinstance(data, dict) and "requirements" in data:
