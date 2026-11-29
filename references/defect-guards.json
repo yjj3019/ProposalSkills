@@ -7,8 +7,8 @@
       "how": "reads every shipped script and the Markdown patterns of skill_audit.py, and fails on a word boundary or a word-character lookaround in a pattern outside XML markup, re.A patterns and the two listed Korean rules"
     },
     "bypass": {
-      "test": "test_gate_integrity.py::UnsupportedSpellingTests.test_the_matrix_and_the_gate_agree_on_every_support_code",
-      "how": "walks every support alias bulk_matrix.py accepts and every spelling the gate reads, and fails when the other tool reads one of them as a different state, so a code added to one tool and not the other cannot pass as approved"
+      "test": "test_gate_integrity.py::WrongValueSweepTests.test_a_wrong_value_passes_only_in_a_free_text_field",
+      "how": "replaces every string of each ready audit with a wrong value, one at a time, and fails when the gate stays ready outside the listed free-text fields; the same class adds a statement of absence, a list of evidence that says nothing, and the state fields a fixture does not carry. UnsupportedSpellingTests compares the support codes of bulk_matrix.py and the gate in both directions, and NothingAsEvidenceTests compares the absence rule of the gate and verification_report.py"
     }
   }
 }

@@ -205,7 +205,8 @@ def _normalize_requirements(meta: dict, strict: bool, warnings: list[str]) -> li
                 if not isinstance(req[key], str):
                     raise ValueError(f"requirement {item['id']}.{key} must be a string")
                 item[key] = req[key]
-        for key in ("fit", "eval_weight", "win_theme_id", "risk", "support", "text", "basis"):
+        # `compliance` is the ledger word for the state `support` records. Dropping it here hid `non-compliant` from the gate.
+        for key in ("fit", "eval_weight", "win_theme_id", "risk", "support", "compliance", "text", "basis"):
             if key in req and key not in item:
                 item[key] = req[key]
         out.append(item)

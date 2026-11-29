@@ -143,10 +143,12 @@ _PLACEHOLDER_RE = re.compile(
 # '확인 예정' filled evidence_refs and counted as evidence. Only the whole cell is matched: '장애 없음 확인서 2026-05'
 # names a document and stays.
 _NOTHING_RE = re.compile(
-    r"(?:no|none|null|nil|unknown|pending|n\.?a\.?|not\s+(?:available|applicable|yet|provided|determined|confirmed)"
+    r"(?:no|none|null|nil|unknown|pending|tbd|tba|todo|n/?\.?a\.?"
+    r"|not\s+(?:available|applicable|yet|provided|determined|confirmed|run|checked)"
     r"|to\s+be\s+(?:provided|determined|confirmed|added|supplied)"
-    r"|(?:자료|증빙|근거|증적|해당|첨부|문서|파일|내용|사유|담당자?|검토자?|승인자?)?\s*(?:없\s*음|없다|없습니다|미확보|미제출|미첨부|미비|미상|모름)"
-    r"|(?:확인|제출|첨부|보완|확보|작성|추가|검토|승인|협의|발급)?\s*(?:예정|대기|진행\s*중|중))",
+    r"|(?:자료|증빙|근거|증적|해당|첨부|문서|파일|내용|사유|도구|담당자?|검토자?|승인자?)?\s*"
+    r"(?:없\s*음|없다|없습니다|미확보|미제출|미첨부|미비|미상|미정|모름)"
+    r"|(?:확인|제출|첨부|보완|확보|작성|추가|검토|승인|협의|발급|실행)?\s*(?:예정|대기|진행\s*중|중))",
     re.IGNORECASE)
 
 
@@ -412,15 +414,20 @@ _MONEY_WORDS = {"WON", "KRW", "USD", "EUR", "JPY", "₩", "￦", "$", "€", "¥
 _SCALED_MONEY = re.compile(r"(?:^|[\s(/])(?:US\s?)?(천|만|십만|백만|천만|억|십억|백억|천억|조)\s?(?:원|달러|엔|유로|불|KRW|USD|WON)\)?$",
                            re.IGNORECASE)
 _BASE_MONEY = re.compile(r"(?:^|[\s(/])(?:원|달러|엔|유로)\)?$")
+_CODE = r"(?:KRW|USD|EUR|JPY|WON|[$€¥₩￦])"
+_ENGLISH_SCALE = r"(?:thousand|million|billion|trillion|mn|bn|k|m|b)"
+_ENGLISH_SCALED_MONEY = re.compile(rf"(?:{_CODE}\s*{_ENGLISH_SCALE}|{_ENGLISH_SCALE}\s*{_CODE})", re.IGNORECASE)
+_RATE_SUFFIX = re.compile(r"\s*/\s*(?:월|년|연|일|식|인|명|건|회|month|year|mo|yr)$", re.IGNORECASE)
 
 
 def money_unit(unit: object) -> str:
     """'base' for a currency unit, 'scaled' for money counted in thousands or more, '' for anything else."""
     text = str(unit if isinstance(unit, str) else "").strip()
     text = re.split("[(（[]", text, maxsplit=1)[0].strip() or text  # a remark after the unit: 백만원(VAT 별도)
+    text = _RATE_SUFFIX.sub("", text)  # a rate is still money: 천원/월, 백만원/년
     if text in CURRENCY_UNITS or text.upper() in _MONEY_WORDS:
         return "base"
-    if _SCALED_MONEY.search(text):
+    if _SCALED_MONEY.search(text) or _ENGLISH_SCALED_MONEY.fullmatch(text):
         return "scaled"
     return "base" if _BASE_MONEY.search(text) else ""
 
@@ -982,8 +989,16 @@ def is_unsupported(value: object) -> bool:
     if text.startswith("NOT SUPPORTED"):
         return True
     # A bracket ends a code ('X(대안 제시)'); a full stop or colon only at the end of one, so 'X.509 지원' stays a product name.
-    tokens = {t.strip(" ·-.:;") for t in re.split(r"[\s/,()\[\]]+", text)}
-    return bool({t for t in tokens if t} & {c.upper() for c in UNSUPPORTED_CODES})
+    # The letters and cross marks are codes only before the bracket: in a remark they are text ('O (별첨 No. 3)',
+    # 'O (10G × 2식)', 'O (Type X 장비)'), and reading them as "no" blocked a supported requirement. A Korean word for no
+    # counts in the remark too ('O (일부 미지원)').
+    head, _, remark = re.sub(r"[\[（]", "(", text).partition("(")
+    codes = {c.upper() for c in UNSUPPORTED_CODES}
+
+    def words(part: str) -> set[str]:
+        return {t.strip(" ·-.:;") for t in re.split(r"[\s/,()\[\]（）]+", part)} - {""}
+
+    return bool(words(head) & codes) or bool(words(remark) & {c for c in codes if not c.isascii()})
 
 
 def read_support(value: object) -> str | None:

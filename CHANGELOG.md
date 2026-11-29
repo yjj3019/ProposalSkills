@@ -130,15 +130,18 @@ Fixed
   is not read as `지원`; a word for no wins where a cell says both (`O (일부 미지원)`). `bulk_matrix.py` gained the
   spellings only the gate knew (`해당 없음`, `unsupported`, `✘`, `✖`, `❌`, `Ｘ`), and the test that compares the two lists
   now runs in both directions. An audit that keeps a product note in `support` (`X.509 지원`) has to move it to `note`
-  or into brackets after the code.
+  or into brackets after the code. In the remark, letters and the multiplication sign are text (`O (별첨 No. 3)`,
+  `O (10G × 2식)`); only a Korean word for no is still read there (`O (일부 미지원)`, and also `O (미지원 기능 없음)`, which
+  has to be reworded).
 - `proposal_gate.py` did not read `compliance`, the field `requirements-and-evidence.md` tells the author to record in the
   requirement ledger, so `compliance: non-compliant` on an approved mandatory requirement passed. The field is read as
   the same state as `support`: `non-compliant` blocks without a buyer-granted exception, and a value outside the five
-  words is INVALID AUDIT.
+  words is INVALID AUDIT. `build_audit_from_meta.py` dropped the field while building the audit; it carries it now.
 - `proposal_gate.py` checked a sum of money with the relative tolerance unless the unit was one of seven spellings, so a
   total of 3,700 in `백만원` against components of 3,690 passed: ten million won. `천원`, `만원`, `백만원`, `억원`, `조원`,
   `won`, `￦`, `유로` and the same units with a remark after them (`백만원(VAT 별도)`) are money now. Money in a larger unit
   may differ by one step of the last place written, which is rounding; `명`, `대`, `M/M` and `%` keep `tolerance`.
+  English scales (`KRW million`, `USD thousand`, `$M`) and rates (`천원/월`, `백만원/년`) are read as money as well.
 - Documents corrected against the code after reading every reference file: `writing-style.md` and `review-checklist.md`
   listed ten of the sixteen Korean words `quality_gate.py` searches, and the English list named `leading`, `only`,
   `instant` and `complete/total coverage`, which the gate does not search (it looks for `leading provider`,
@@ -157,7 +160,9 @@ Fixed
   rule knew `TBD` and `미정` and took every other word for a reference. A cell that as a whole says there is nothing, or
   that it will come later, is a placeholder now. A reference that contains such a word (`장애 없음 확인서 2026-05`) is
   not affected. Found by replacing every string of the ready fixtures with a wrong value and listing the fields where the
-  gate still said ready; every field with a fixed set of values was already refused.
+  gate still said ready. Every field with a fixed set of values that the ready fixtures carry was already refused; a field
+  they do not carry (`compliance`) is not reached that way and is tested by adding it. The run is a test now
+  (`WrongValueSweepTests`) and is the guard of the class.
 - `verification_report.py` accepted a rendered or live pass whose tool was `none` and whose evidence was `["none"]` or
   `["없음"]`, and `task_contract.py` let a task enter Verified on `evidence_links` of `["없음"]`: both asked only for a
   nonempty string. A cell that as a whole says there is nothing, or that it will come later, is refused in both.
