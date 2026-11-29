@@ -158,6 +158,9 @@ Fixed
   that it will come later, is a placeholder now. A reference that contains such a word (`장애 없음 확인서 2026-05`) is
   not affected. Found by replacing every string of the ready fixtures with a wrong value and listing the fields where the
   gate still said ready; every field with a fixed set of values was already refused.
+- `verification_report.py` accepted a rendered or live pass whose tool was `none` and whose evidence was `["none"]` or
+  `["없음"]`, and `task_contract.py` let a task enter Verified on `evidence_links` of `["없음"]`: both asked only for a
+  nonempty string. A cell that as a whole says there is nothing, or that it will come later, is refused in both.
 - Sixteen exit codes had no test. A sample changed the failing code to 0 on the first and the last plain `return 1`,
   `return 2` or `sys.exit` line of each shipped script outside the three gates (64 changes) and ran the root test files
   that name the script: 48 changes failed a test, 16 did not, in `repo_records.py`, `package_plugin.py`,

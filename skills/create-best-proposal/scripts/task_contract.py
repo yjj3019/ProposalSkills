@@ -141,6 +141,10 @@ def _verified_problems(contract: dict) -> list[str]:
     problems = []
     if not contract.get("evidence_links"):
         problems.append("Verified needs evidence_links")
+    elif isinstance(contract["evidence_links"], list):
+        from verification_report import names_nothing
+        if all(names_nothing(link) for link in contract["evidence_links"]):
+            problems.append("Verified needs evidence_links that name something (not 'none', '없음' or '예정')")
     results = contract.get("results") if isinstance(contract.get("results"), dict) else {}
     oracles = contract.get("test_oracle")
     for check in oracles if isinstance(oracles, list) else []:

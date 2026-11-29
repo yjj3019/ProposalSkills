@@ -171,6 +171,38 @@ class SkillToolExitCodeTests(Workspace):
         self.assertNotIn('"palette"', out)
 
 
+class NothingAsProofTests(Workspace):
+    """`none` and `없음` are nonempty strings. A rendered pass with tool "none" and evidence ["none"] was a valid report,
+    and a task entered Verified on evidence_links of ["없음"]."""
+
+    NOTHING = ("none", "None.", "n/a", "TBD", "no", "pending", "not run", "없음", "(없음)", "도구 없음", "예정", "실행 예정")
+
+    def report_problems(self, tool, evidence):
+        vreport = skill_script("verification_report")
+        check = {"name": "render", "level": "rendered", "status": "pass", "tool": tool, "evidence": evidence}
+        report = {"artifact": "deck.pptx", "artifact_sha256": "0" * 64, "scope": "all pages", "checks": [check],
+                  "not_inspected": []}
+        problems, _ = vreport.validate_data(report, self.tmp)
+        return [p for p in problems if "needs a tool and evidence" in p]
+
+    def test_a_rendered_pass_needs_a_tool_and_evidence_that_name_something(self):
+        self.assertEqual(self.report_problems("soffice 24", ["out/png"]), [])
+        self.assertEqual(self.report_problems("no-op renderer v2", ["검토 회의록 2026-06-01"]), [])
+        for word in self.NOTHING:
+            with self.subTest(word=word):
+                self.assertTrue(self.report_problems(word, ["out/png"]))
+                self.assertTrue(self.report_problems("soffice 24", [word]))
+                self.assertTrue(self.report_problems("soffice 24", ["out/png", word]))
+
+    def test_verified_needs_evidence_links_that_name_something(self):
+        contract = skill_script("task_contract")
+        for links, refused in ((["report.json"], False), (["없음", "report.json"], False), (["없음"], True),
+                               (["none", "예정"], True), (["TBD"], True)):
+            with self.subTest(links=links):
+                problems = contract._verified_problems({"evidence_links": links, "results": {}, "test_oracle": []})
+                self.assertEqual(any("name something" in p for p in problems), refused)
+
+
 class ArchitectureRunnerEvidenceTests(unittest.TestCase):
     """The runner says its findings are checks against the files. It read the 14-line root entry point as the scorer, so
     `dual_axis` was False on every run, and its backlog table and diagram were fixed text that named a default installer

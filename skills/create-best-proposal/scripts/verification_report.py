@@ -34,6 +34,21 @@ from pathlib import Path, PureWindowsPath
 LEVELS = ("static", "fixture", "rendered", "live")
 STATUSES = ("pass", "fail", "not-inspected")
 SCORE_KEYS = {"score", "rating", "quality_score", "grade"}
+# A tool or evidence cell that as a whole says there is nothing, or that it will come later. `none` and `없음` were nonempty
+# strings, so a rendered pass with tool "none" and evidence ["none"] was accepted. proposal_gate.py holds the same rule.
+NOTHING = re.compile(
+    r"(?:no|none|null|nil|unknown|pending|tbd|tba|todo|n/?\.?a\.?|not\s+(?:available|applicable|yet|provided|run|checked)"
+    r"|to\s+be\s+(?:provided|determined|confirmed|added|supplied)"
+    r"|(?:자료|증빙|근거|증적|해당|첨부|문서|파일|내용|도구)?\s*(?:없\s*음|없다|없습니다|미확보|미제출|미첨부|미비|미상|미정|모름)"
+    r"|(?:확인|제출|첨부|보완|확보|작성|추가|검토|실행)?\s*(?:예정|대기|진행\s*중|중))",
+    re.IGNORECASE)
+
+
+def names_nothing(text: object) -> bool:
+    """True for a blank cell and for one that only says nothing exists or that it will come later."""
+    if not isinstance(text, str) or not text.strip():
+        return True
+    return NOTHING.fullmatch(text.strip().strip("()[]<>.-·:;!~ " + chr(9))) is not None
 
 
 def parse_report(text: str):
@@ -96,8 +111,8 @@ def validate_data(report: object, base: Path) -> tuple[list[str], str]:
         if status == "pass":
             if level in ("rendered", "live"):
                 tool, evidence = check.get("tool"), check.get("evidence")
-                if not (isinstance(tool, str) and tool.strip() and isinstance(evidence, list) and evidence
-                        and all((isinstance(item, str) and item.strip()) or
+                if not (isinstance(tool, str) and not names_nothing(tool) and isinstance(evidence, list) and evidence
+                        and all((isinstance(item, str) and not names_nothing(item)) or
                                 (isinstance(item, dict) and set(item) == {"path", "sha256"}
                                  and isinstance(item["path"], str) and item["path"].strip()
                                  and isinstance(item["sha256"], str) and re.fullmatch(r"[0-9a-fA-F]{64}", item["sha256"]))

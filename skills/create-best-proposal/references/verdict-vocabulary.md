@@ -36,12 +36,12 @@ produce leads for a person, not PASS or FAIL on quality.
 | `task_contract.py` | states `Verified` / `Failed` / `Blocked` / `Not Verified` | the same four verdicts |
 | `merge_guard.py` | `READY` / `NOT READY` | PASS / BLOCKED (advisory only) |
 | `gate_mutation_probe.py` | `KILLED` / `SURVIVED` | PASS / FAIL (a survived mutation is a test gap) |
-| `score_completeness.py` | status `SUBMISSION-READY` / `DRAFT-READY` / `AUDIT-VALID` / `CONDITIONAL-GO` / `NO-GO` / `INVALID` | PASS for the stage named / BLOCKED / NOT VERIFIED for `INVALID` (exit 2) |
-| `review_ledger.py check` | `COMPLETE` / `INCOMPLETE` | PASS / BLOCKED (every page recorded as seen, not that the judgments are right) |
-| `tidy_audit.py` | `CLEAN` / `N warning(s)` | leads for a person; a threshold fails the run only with `--strict` |
-| `plain_language_check.py` | `N warning(s)` | leads for a person, never PASS or FAIL on quality |
-| `palette_from_image.py --check` | `OK` / `PROBLEMS` | PASS / FAIL (contrast of the palette, not of a rendered page) |
-| `compare_requirements.py` | `REVIEW-REQUIRED: N` | NOT VERIFIED until a person reviews the listed changes |
+| `score_completeness.py` | status `AUDIT-VALID` or the gate's stage label / `CONDITIONAL-GO` / `NO-GO` / `INVALID` | PASS for the audit only (it never reads the file, so it never says submission-ready) / internal only / BLOCKED / NOT VERIFIED (exit 2) |
+| `review_ledger.py` (`check`) | `COMPLETE` / `INCOMPLETE` | PASS / BLOCKED (every page recorded as seen, not that the judgments are right) |
+| `tidy_audit.py` | `CLEAN` / a count of `warning(s)` | leads for a person; a threshold fails the run only with `--strict` |
+| `plain_language_check.py` | a count of `warning(s)` | leads for a person, never PASS or FAIL on quality |
+| `palette_from_image.py` (`--check`) | `OK` / `PROBLEMS` | PASS / FAIL (contrast of the palette, not of a rendered page) |
+| `compare_requirements.py` | `REVIEW-REQUIRED` and a count | NOT VERIFIED until a person reviews the listed changes |
 | `repo_records.py` | `CLEAN` / `FINDINGS` | PASS / FAIL (of the repository records) |
 | `revert_proof.py`, `gate_replay.py` | `PROVEN` / `UNPROVEN`, `IDENTICAL` / `DIFFERENT`, `ERROR` | PASS / FAIL; `ERROR` and a skipped run are NOT VERIFIED |
 | `trigger_eval_run.py` | a verdict line, or `NOT VERIFIED` / `PLAN (not run)` | as printed; a plan is NOT VERIFIED |
