@@ -7,7 +7,7 @@ If any item is unconfirmed, external submission is prohibited.
 |---:|---|---|---|
 | 1 | **Mandatory coverage** | Is every mandatory requirement approved+evidence_refs or N/A (reason/reviewer)? | Final matrix, audit requirements |
 | 2 | **Commitments/prices** | Are personnel/schedule/SLA/amounts consistent across summary/body/appendices and recalculated? | checks.arithmetic=true, comparison table |
-| 3 | **Package cleanliness** | Is the technical package free of metadata/notes/hidden content/prior customer names/price leaks? | All package.checks pass/n-a |
+| 3 | **Package cleanliness** | Is the technical package free of metadata/notes/hidden content/prior customer names/price leaks? | All package.checks pass (n-a only where it can apply: never for metadata, hidden-content, stale-customer-data) |
 | 4 | **Format/deadline** | Do filename/size/format/page semantics/deadline (timezone) match the RFP? | submission.deadline, rehearsal log |
 | 5 | **Receipt plan** | Was upload/print rehearsed, with a receipt-number/screen/email evidence plan? | rehearsal_evidence, receipt_plan |
 

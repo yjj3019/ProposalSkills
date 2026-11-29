@@ -118,8 +118,21 @@ Fixed
   installer that names its skills. It reads the default itself. The tracked reports of 2026-08 are unchanged.
 - Documents corrected against the code: `create-best-proposal/SKILL.md` said `build_deck.py` has 12 layouts (15);
   `bulk-matrix.md` omitted the columns `fit`, `eval_weight`, `win_theme_id`, `risk` and the option `--audit-sidecar`;
-  `deck-production.md` omitted `item_label` of `scoreboard`; `README.en.md` lacked six helper scripts the Korean README
-  lists.
+  `deck-production.md` omitted `item_label` of `scoreboard`, and its page-allocation example counted the fixed slides
+  differently from its own formula and gave the 25-point chapter fewer pages than the weights do; `README.en.md` lacked
+  six helper scripts the Korean README lists; `iteration-and-handoff.md` showed the attempts of `retry_guard.py` without
+  the enclosing object, which the tool refuses; `source-and-visual-evidence.md` gave `compare_requirements.py` without
+  its folder; the pre-submission card allowed `n-a` for package checks the gate does not accept as not applicable.
+- Sixteen exit codes had no test. A sample changed the failing code to 0 on the first and the last plain `return 1`,
+  `return 2` or `sys.exit` line of each shipped script outside the three gates (64 changes) and ran the root test files
+  that name the script: 48 changes failed a test, 16 did not, in `repo_records.py`, `package_plugin.py`,
+  `run_repo_tests.py`, `evidence_chain.py`, `score_completeness.py` (two), `build_audit_from_meta.py`, `eval_metrics.py`,
+  `retry_guard.py`, `handoff_lint.py`, `task_contract.py`, `check_numbers.py`, `deck_stage_gate.py`, `extract_rfp.py`,
+  `package_inspect.py` and `palette_from_image.py`. Most are the code for an input the tool cannot read or a file it
+  cannot write. `test_full_audit_findings_5.py` now fails on each of the sixteen; the scripts are unchanged. Lines such as
+  `return 1 if problems else 0` were not part of the sample.
+- `test_rfx_rules.py` still put a cell divider in `fit` to check escaping; `bulk_matrix.py` refuses that value now, and the
+  test asserts the refusal.
 
 Changed
 - `trigger_eval_run.py`: a timed-out run of a should-trigger prompt is unmeasured, not a miss. The verdict is given only when the

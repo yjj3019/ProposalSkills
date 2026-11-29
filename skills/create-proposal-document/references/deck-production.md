@@ -265,7 +265,9 @@ Fixed = cover 1 + contents 1 + matrix ⌈requirements / effective matrix rows pe
 Check RFP counting rules; cover/contents are usually excluded.
 
 Example: 40p limit; technical evaluation understanding 10, strategy 20, architecture 25, migration 15, management 10 (=80), 7 requirements.
-Fixed = matrix 1 + dividers 5 = 6 → body 34 → understanding 4, strategy 9, architecture 10, migration 7, management 4.
+The RFP excludes cover and contents from the count, so fixed = matrix 1 + dividers 5 + closing 1 = 7 → body 33.
+Shares: 4.1, 8.3, 10.3, 6.2, 4.1. Round down (4, 8, 10, 6, 4 = 32) and give the remaining slide to the largest fraction:
+understanding 4, strategy 8, architecture 11, migration 6, management 4 (= 33).
 Write high-weight leads first and emphasize diagrams; condense low-weight chapters into one table.
 
 ## 4-1. Staged workspace gate (optional, for decks built in several sessions or by several people)

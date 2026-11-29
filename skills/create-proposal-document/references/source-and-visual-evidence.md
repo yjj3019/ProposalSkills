@@ -150,7 +150,7 @@ Input: `{"requirements": [{"id": "REQ-001", "text": "가상의 요구", "source_
 The Korean text is an example input. IDs are stable internal identifiers; source_clause_label is revision-specific numbering.
 
 ```bash
-python compare_requirements.py before.json after.json --output amendment-diff.json
+python ../create-winning-proposal/scripts/compare_requirements.py before.json after.json --output amendment-diff.json
 ```
 
 Record additions/removals/text/reference changes, before/after values, text diffs. No automatic similarity matching.
