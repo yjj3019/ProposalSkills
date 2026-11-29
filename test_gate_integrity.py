@@ -51,12 +51,14 @@ def ready_audit() -> dict:
 
 
 class VerificationEvidenceRegressionTests(unittest.TestCase):
-    def test_package_inspect_help_is_readable_in_cp949(self):
+    def test_package_inspect_help_is_readable_whatever_the_console_code_page(self):
+        # The script sets UTF-8 output itself, like every other script, so the help is the same bytes on any console.
         script = DOC / "scripts/package_inspect.py"
-        result = subprocess.run([sys.executable, str(script), "--help"],
-                                env={**os.environ, "PYTHONIOENCODING": "cp949"}, capture_output=True)
-        self.assertEqual(result.returncode, 0, result.stderr.decode("cp949", errors="replace"))
-        self.assertIn("원본", result.stdout.decode("cp949"))
+        for encoding in ("cp949", "cp1252", "ascii"):
+            result = subprocess.run([sys.executable, str(script), "--help"],
+                                    env={**os.environ, "PYTHONIOENCODING": encoding, "PYTHONUTF8": "0"}, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8", errors="replace"))
+            self.assertIn("원본", result.stdout.decode("utf-8"))
 
     def test_help_works_with_cp949_output_and_invalid_arguments_still_fail(self):
         for encoding in ("cp949", "ascii", "utf-8"):

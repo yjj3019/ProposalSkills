@@ -75,3 +75,11 @@ Gate-hardening rounds and their longer reasoning stay in [gate-hardening-2026-09
 - **Revisit only if:** a deterministic, cheap subset can be run on one platform.
 - **Lives in:** `revert_proof.py`, `gate_replay.py`, `trigger_eval_run.py`
 - **Pinned by:** `test_trigger_eval_run.py::LocalOnlyTests.test_ci_does_not_run_the_local_review_tools`, `test_trigger_eval_run.py::PlanTests.test_nothing_runs_without_explicit_consent`
+
+### D09 "Body" is defined once, and a chart is content but not proof of a number
+
+- **Decision:** `quality_gate.py` owns the list of labels that are the printed body (slides, paragraphs, sheet cells, SmartArt, text boxes). `check_numbers.py` imports it. Tab names, print headers, notes, layouts, masters and properties are not body. A chart counts as "the document has content" for the empty-body check, and does not count as proof that a ledger value is on the page.
+- **Why:** Two separate lists disagreed: a value found only in a tab name passed the number check, and a deck made of SmartArt was refused as empty. A chart keeps every series value in its cache whether or not a data label prints it, so the cache cannot show that the evaluator sees the figure.
+- **Revisit only if:** the chart reader can tell which values have a printed data label.
+- **Lives in:** `skills/create-proposal-document/scripts/quality_gate.py`, `skills/create-proposal-document/scripts/check_numbers.py`
+- **Pinned by:** `test_full_audit_findings.py::BodyDefinitionTests.test_there_is_one_definition_of_the_printed_body`

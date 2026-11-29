@@ -6,9 +6,12 @@ resident registration number in a resume slide, an internal IP in an architectur
 pasted into an appendix. This scanner reports them with masked samples; it never prints a full value
 and never modifies a file.
 
-Reads plain text (.md .txt .json .csv .yml .yaml .xml .html .py .sh) and, with the standard library
-only, the text of Office files (.pptx .docx .xlsx) and Hancom HWPX (.hwpx; the older binary .hwp is not read). Anything it cannot read is reported as UNSCANNED,
-never silently treated as clean.
+Reads plain text (.md .txt .json .csv .yml .yaml .xml .html .py .sh, `.env` files, and in a folder any other file
+that is text: keys, logs, scripts) and, with the standard library only, the text of Office files (.pptx .docx .xlsx)
+and Hancom HWPX (.hwpx; the older binary .hwp is not read). In an Office file every XML part is read: slides, masters,
+layouts, notes, SmartArt, charts, cells, cell comments, drawings, headers, properties, plus names, alternative text,
+reviewer names and link addresses. Anything it cannot read is reported as UNSCANNED, never silently treated as clean.
+In a folder, files that are not text and not a document type (images, fonts, archives of other kinds) are not listed.
 
 Exit codes: 0 clean, 1 findings, 2 usage error or incomplete scan (unreadable/unsupported/oversized).
 An incomplete scan exits 2 even when findings exist; the findings are still printed.
@@ -251,30 +254,71 @@ def read_hwpx(path: Path) -> list[tuple[str, str]]:
     return parts
 
 
+# Attributes that hold words a person typed: shape and sheet names, alternative text, reviewer names, tooltips.
+TEXT_ATTRIBUTES = {"name", "descr", "title", "author", "initials", "displayName", "userId", "tooltip"}
+PARAGRAPH_TAGS = {"p", "si", "comment"}
+
+
 def _xml_text(data: bytes) -> str:
-    """Concatenate all text nodes, one line per paragraph-ish element, without resolving entities."""
+    """Every text node and every typed attribute of one XML part, without resolving entities.
+
+    Office splits one visible string across many runs, so the text of a paragraph, a shared string or a cell comment
+    becomes one line: a number cannot hide between two runs. A paragraph inside another (a text box) is a line of
+    its own and is read once. Text outside any paragraph (a cell value, a property, a print header, an inline
+    string) is one line per node. An earlier version read a fixed list of tags and so missed inline strings, cell
+    comments and custom properties.
+    """
     root = _safe_root(data)
 
     def local(element: ElementTree.Element) -> str:
         return element.tag.rsplit("}", 1)[-1]
 
     lines: list[str] = []
-    for element in root.iter():
-        tag = local(element)
-        if tag in {"p", "si"}:
-            # Office splits one visible string across many runs; join them so a number cannot hide
-            # between two runs. Each paragraph / shared string becomes one line.
-            lines.append("".join(t.text for t in element.iter()
-                                 if local(t) in {"t", "instrText"} and t.text))
-        elif tag in DOCUMENT_PROPERTY_TAGS and element.text:
-            lines.append(element.text)  # author / company / title metadata travels with the file
-        elif tag == "v" and element.text:
-            lines.append(element.text)  # spreadsheet cell values and chart caches
+
+    def walk(element: ElementTree.Element) -> None:
+        for key, value in element.attrib.items():
+            if key.rsplit("}", 1)[-1] in TEXT_ATTRIBUTES and value.strip():
+                lines.append(value)
+        if local(element) == "Relationship":
+            if element.get("TargetMode", "").lower() == "external" and element.get("Target"):
+                lines.append(element.get("Target"))  # a mailto: or intranet address behind a link
+            return
+        if local(element) in PARAGRAPH_TAGS:
+            # A paragraph's line is its own runs only. A paragraph nested in it (a text box, or the second copy Word
+            # keeps as a fallback) is a line of its own: glued together, "…5" + "010-…" would hide the number.
+            pieces: list[str] = []
+            nested: list[ElementTree.Element] = []
+
+            def own(node: ElementTree.Element) -> None:
+                if node.text and node.text.strip():
+                    pieces.append(node.text)
+                for child in node:
+                    if local(child) in PARAGRAPH_TAGS:
+                        nested.append(child)
+                        continue
+                    for key, value in child.attrib.items():
+                        if key.rsplit("}", 1)[-1] in TEXT_ATTRIBUTES and value.strip():
+                            lines.append(value)
+                    own(child)
+
+            own(element)
+            lines.append("".join(pieces))
+            for child in nested:
+                walk(child)
+            return
+        if element.text and element.text.strip():
+            lines.append(element.text)
+        for child in element:
+            walk(child)
+
+    walk(root)
     return "\n".join(lines)
 
 
 EMBEDDED_OFFICE = (".xlsx", ".docx", ".pptx")
-OFFICE_PARTS = re.compile(r"(ppt/(slides|notesSlides|comments|charts)/|word/(document|header\d*|footer\d*|comments|footnotes|endnotes)\.xml|word/charts/|xl/(sharedStrings|worksheets/|comments|charts/)|docProps/(core|app|custom)\.xml)")
+MAIN_PARTS = ("ppt/presentation.xml", "word/document.xml", "xl/workbook.xml")
+# Binary members that hold no document text of their own: the first-page thumbnail, printer settings, embedded fonts.
+SILENT_MEMBERS = re.compile(r"(?:^docProps/thumbnail\.\w+$|/printerSettings/|/fonts/|\.odttf$)", re.I)
 
 
 def _office_parts(archive: zipfile.ZipFile, prefix: str = "", depth: int = 0, budget: list[int] | None = None) -> tuple[list[tuple[str, str]], list[str]]:
@@ -293,13 +337,24 @@ def _office_parts(archive: zipfile.ZipFile, prefix: str = "", depth: int = 0, bu
         raise ValueError("unzipped size exceeds the safety limit")
     parts: list[tuple[str, str]] = []
     unread: list[str] = []
+    if depth == 0 and not any(i.filename in MAIN_PARTS for i in infos):
+        # A ZIP renamed to .pptx was reported CLEAN with nothing in it read.
+        raise ValueError("not an Office package (no presentation, document or workbook part)")
     for info in infos:
         if info.is_dir():
             continue
         name, low = info.filename, info.filename.lower()
-        if low.endswith((".xml", ".rels")):
-            if OFFICE_PARTS.match(name):   # slides, documents, shared strings, sheets, notes, comments, headers/footers, charts
+        if low.endswith((".xml", ".rels", ".vml")):
+            if name == "[Content_Types].xml":
+                continue
+            try:
                 parts.append((prefix + name, _xml_text(archive.read(info))))
+            except ElementTree.ParseError:
+                if not low.endswith(".vml"):
+                    raise
+                unread.append(prefix + name)  # legacy drawing markup is not always well-formed XML
+        elif SILENT_MEMBERS.search(name):
+            continue
         elif re.search(r"/(media|embeddings)/", name):
             if "/embeddings/" in name and low.endswith(EMBEDDED_OFFICE) and depth < 1 and info.file_size <= MAX_FILE_BYTES:
                 try:
@@ -313,6 +368,8 @@ def _office_parts(archive: zipfile.ZipFile, prefix: str = "", depth: int = 0, bu
                     unread.append(f"{prefix}{name} (unreadable)")
             else:
                 unread.append(prefix + name)
+        else:
+            unread.append(prefix + name)  # a macro project, an ActiveX binary, anything else: not read, so say so
     return parts, unread
 
 
@@ -354,9 +411,34 @@ def iter_files(targets: list[Path]) -> tuple[list[Path], list[Unscanned]]:
                         files.append(entry)
                     elif entry.suffix.lower() in UNREADABLE_DOC_SUFFIXES:
                         problems.append(Unscanned(str(entry), f"document type {entry.suffix.lower()} is not read; convert it to text or review it by hand"))
+                    elif _looks_like_text(entry):
+                        # `.env` has no suffix at all (the name is the whole stem), and keys, logs and scripts carry
+                        # suffixes no list can keep up with. These were skipped, and the folder was called CLEAN.
+                        files.append(entry)
         else:
             problems.append(Unscanned(str(target), "path does not exist"))
     return files, problems
+
+
+def _looks_like_text(path: Path) -> bool:
+    """True for a file whose first bytes are text. Images, fonts and other binaries are left out of a folder walk."""
+    if path.name.lower().startswith(".env"):
+        return True
+    try:
+        with path.open("rb") as handle:
+            head = handle.read(4096)
+    except OSError:
+        return True  # let scan_file report why it cannot be read
+    if not head or b"\0" in head:
+        return False
+    for encoding in ("utf-8", "cp949"):
+        try:
+            head.decode(encoding)
+            return True
+        except UnicodeDecodeError as exc:
+            if exc.start >= len(head) - 4:  # a multi-byte character cut by the 4096-byte window
+                return True
+    return False
 
 
 def scan_file(path: Path, allow: frozenset[str]) -> tuple[list[Finding], list[Unscanned]]:
@@ -378,7 +460,7 @@ def scan_file(path: Path, allow: frozenset[str]) -> tuple[list[Finding], list[Un
                     continue
                 findings += scan_text(text, label, lambda _o, part=part: part, allow)
             return findings, unscanned
-        if suffix in TEXT_SUFFIXES or not suffix:
+        if suffix not in UNREADABLE_DOC_SUFFIXES:
             raw = path.read_bytes()
             if b"\0" in raw[:4096]:
                 return [], [Unscanned(label, "binary content")]
@@ -390,7 +472,7 @@ def scan_file(path: Path, allow: frozenset[str]) -> tuple[list[Finding], list[Un
                 except UnicodeDecodeError:
                     return [], [Unscanned(label, "unsupported or invalid text encoding")]
             return scan_text(text, label, None, allow), []
-        return [], [Unscanned(label, f"unsupported file type {suffix}")]
+        return [], [Unscanned(label, f"document type {suffix} is not read; convert it to text or review it by hand")]
     except zipfile.BadZipFile:
         # Seen with files saved under an enterprise DRM agent: the file looks like .xlsx but is not a ZIP.
         return [], [Unscanned(label, "not a ZIP package: encrypted or DRM-protected, or corrupt; decrypt it through an authorized route and rescan")]
@@ -409,6 +491,11 @@ def scan_paths(targets: list[Path], allow: frozenset[str] = frozenset()) -> tupl
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # a console in another code page must not turn a report into a crash
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("paths", nargs="+", type=Path)
     parser.add_argument("--allow-kind", action="append", default=[], choices=KINDS, metavar="KIND",

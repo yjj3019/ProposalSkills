@@ -164,6 +164,11 @@ def check_ledger(repo: Path, ledger: str = LEDGER, guards: str = GUARDS) -> list
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # a console in another code page must not turn a report into a crash
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
     repo = Path(argv[0]) if argv else Path(__file__).resolve().parent
     problems = check_decisions(repo) + check_ledger(repo)
     for problem in problems:

@@ -67,7 +67,7 @@ def extract_text_blocks(path: Path) -> str:
         with zipfile.ZipFile(path) as z:
             parts = ["word/document.xml"] + sorted(n for n in z.namelist() if re.match(r"word/(?:header|footer|footnotes|endnotes)\d*\.xml$", n))
             return "\n".join(xml_text(z.read(n).decode("utf-8", "ignore")) for n in parts)
-    return path.read_text(encoding="utf-8")
+    return path.read_text(encoding="utf-8-sig")
 
 
 def _markdown_cells(line: str) -> list[str]:
@@ -97,7 +97,9 @@ def _markdown_cells(line: str) -> list[str]:
 
 def parse_matrix(path: Path) -> dict[str, str]:
     """id -> page/location (may be empty string)."""
-    text = path.read_text(encoding="utf-8")
+    # utf-8-sig: a matrix saved by Notepad or PowerShell starts with a byte-order mark; read as plain UTF-8 the mark
+    # hid the header row, and every row was then reported as having no page.
+    text = path.read_text(encoding="utf-8-sig")
     if path.suffix.lower() == ".json":
         data = json.loads(text, object_pairs_hook=_unique_json_members)
         rows = data["requirements"] if isinstance(data, dict) and "requirements" in data else data
@@ -204,7 +206,7 @@ def main() -> int:
     try:
         matrix = parse_matrix(a.matrix)
         doc_ids = ids_in_doc(a.doc)
-    except (zipfile.BadZipFile, KeyError, ValueError, UnicodeDecodeError) as exc:
+    except (zipfile.BadZipFile, KeyError, ValueError, UnicodeDecodeError, OSError, RecursionError) as exc:
         # BadZipFile also covers an Office file wrapped by an enterprise DRM agent
         print(f"NOT INSPECTED: 읽지 못함 ({type(exc).__name__}: {exc})", file=sys.stderr)
         return 2

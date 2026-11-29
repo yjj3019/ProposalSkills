@@ -258,6 +258,11 @@ def install_pages(staged: list[Path], pages_dir: Path, recorded: list[str], hash
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # a console in another code page must not turn a report into a crash
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("deck", type=Path)
     ap.add_argument("-o", "--output", type=Path, required=True)

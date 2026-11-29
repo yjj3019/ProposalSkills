@@ -113,6 +113,12 @@ def inspect_pptx(path: Path) -> list[str]:
         if comment_files:
             findings.append(f"[댓글] 댓글 파트 {len(comment_files)}개 — 제출 전 삭제·정리")
 
+        # PowerPoint keeps the reviewers' names here after the comments themselves are deleted.
+        authors = re.findall(r'<(?:\w+:)?(?:cmAuthor|author)\b[^>]*\bname="([^"]+)"',
+                             _safe_read(z, "ppt/commentAuthors.xml") + _safe_read(z, "ppt/authors.xml"))
+        if authors:
+            findings.append(f"[메타데이터] 댓글 작성자 이름 {len(set(authors))}개가 파일에 남아 있다 — 댓글을 지워도 남는다(문서 검사로 제거)")
+
         # Hidden slides: PowerPoint stores show="0" on the <p:sld> element of the slide part itself
         hidden = 0
         for n in names:
@@ -178,6 +184,10 @@ def inspect_docx(path: Path) -> list[str]:
 
         if any(n.startswith("word/comments") for n in names):
             findings.append("[댓글] word/comments* 존재 — 제출 전 삭제·정리")
+        reviewers = set(re.findall(r'\bw:author="([^"]+)"', _safe_read(z, "word/document.xml") + _safe_read(z, "word/comments.xml")))
+        reviewers |= set(re.findall(r'\bw15:author="([^"]+)"', _safe_read(z, "word/people.xml")))
+        if reviewers:
+            findings.append(f"[메타데이터] 검토자 이름 {len(reviewers)}개가 파일에 남아 있다 (수정 추적·댓글·people.xml) — 문서 검사로 제거")
         if "word/vbaProject.bin" in names or any("vbaProject" in n for n in names):
             findings.append("[매크로] vbaProject 감지 — 매크로 포함 제출은 보통 실격")
         embeds = [n for n in names if n.startswith("word/embeddings/")]
@@ -224,12 +234,21 @@ def run(path: Path) -> list[str]:
             raise ValueError("package has too many ZIP parts")
         if sum(info.file_size for info in infos) > MAX_UNZIPPED_BYTES:
             raise ValueError("package uncompressed size exceeds limit")
+        main_part = "ppt/presentation.xml" if suffix == ".pptx" else "word/document.xml"
+        if main_part not in package.namelist():
+            # A ZIP renamed to .pptx used to finish with "검사 완료": nothing in it had been inspected.
+            raise ValueError(f"NOT INSPECTED: {main_part} 없음 — {suffix} 패키지가 아니다")
     if suffix == ".pptx":
         return inspect_pptx(path)
     return inspect_docx(path)
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):  # a console in another code page must not turn a report into a crash
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("file", type=Path)
     ap.add_argument("--json", action="store_true", help="JSON으로 출력")

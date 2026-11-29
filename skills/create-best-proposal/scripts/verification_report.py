@@ -155,6 +155,11 @@ def evidence_problems(report: object, root: Path) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # a console in another code page must not turn a report into a crash
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
     args = sys.argv[1:] if argv is None else argv
     root = None
     if len(args) == 3 and args[0] == "--verify-evidence":

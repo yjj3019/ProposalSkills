@@ -24,16 +24,20 @@ Exit codes: `0` clean, `1` findings, `2` incomplete (something could not be read
 
 ## What it reads
 
-Plain text and code files, plus the text of `.pptx`, `.docx`, `.xlsx`, and Hancom `.hwpx` (paragraphs, table cells, headers/footers, metadata; embedded `BinData/` objects are reported as not inspected; the binary `.hwp` is not read, so save it as HWPX) (slides, notes, comments,
-headers/footers, shared strings, chart caches, and author/company metadata). Text split across runs is
-joined first, so a number cannot hide between two formatting runs. XML with DTD/entity declarations is
+Plain text and code files, plus the text of `.pptx`, `.docx`, `.xlsx`, and Hancom `.hwpx` (paragraphs, table cells, headers/footers, metadata; embedded `BinData/` objects are reported as not inspected; the binary `.hwp` is not read, so save it as HWPX) (every XML part: slides, masters, layouts, notes, comments, SmartArt, drawings, headers/footers, cells including
+inline strings and cell comments, chart caches, print headers, standard and custom properties, plus shape and
+sheet names, alternative text, reviewer names and link addresses). Text split across runs is
+joined first, so a number cannot hide between two formatting runs. In a folder, every file that is text is read
+whatever its name (`.env`, key files, logs, scripts); images and other binaries are not listed. A UTF-16 text file
+with an unknown suffix (Windows PowerShell 5.1 output) looks binary and is left out of a folder walk: name it on the
+command line, where it is reported as UNSCANNED, or save it as UTF-8. XML with DTD/entity declarations is
 refused, and unzipped size and part count are capped.
 
 ## What it cannot tell you
 
 - Anything it cannot read is printed as `UNSCANNED` and makes the result `INCOMPLETE`: unsupported
-  types, binary files, oversized or corrupt archives, and embedded images/OLE objects (text inside
-  images is never inspected).
+  types, binary files given by name, oversized or corrupt archives, a ZIP that is not an Office package,
+  macro projects, and embedded images/OLE objects (text inside images is never inspected).
 - A name, a project code, or an amount can be confidential without matching any pattern. Customer-name
   checks remain a human review item (see the review checklist).
 - Findings are leads for a human, not a privacy or legal determination, and CLEAN means only that these

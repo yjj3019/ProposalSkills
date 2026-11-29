@@ -350,7 +350,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         meta = json.loads(args.meta.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique_json_members)
         audit = build_audit(meta, strict=args.strict)
-    except (OSError, ValueError) as exc:  # Includes JSONDecodeError and UnicodeDecodeError.
+    except (OSError, ValueError, RecursionError) as exc:  # Includes JSONDecodeError and UnicodeDecodeError.
         print(f"error: {exc}", file=sys.stderr)
         return 2
     text = json.dumps(audit, ensure_ascii=False, indent=2)

@@ -20,9 +20,10 @@ from typing import Any
 
 SUPPORT_CODES = {"O", "부분", "조건부", "X", "N/A", "확인필요", ""}
 # Normalize input case and aliases; reject unknown codes so values such as 'o'/'Y'
-# cannot become missing entries and disappear from risk rows (fail-open).
+# cannot become missing entries and disappear from risk rows (fail-open). The digit 0 is not an alias of the letter O:
+# in a 0/1 column it means "no", and reading it as "supported" hid every unsupported row.
 SUPPORT_ALIASES = {
-    "O": "O", "0": "O", "○": "O", "Y": "O", "YES": "O", "지원": "O", "수용": "O", "FULL": "O",
+    "O": "O", "○": "O", "Y": "O", "YES": "O", "지원": "O", "수용": "O", "FULL": "O",
     "부분": "부분", "PARTIAL": "부분", "P": "부분", "◐": "부분", "△": "부분", "부분지원": "부분", "부분수용": "부분",
     "조건부": "조건부", "CONDITIONAL": "조건부", "C": "조건부",
     "X": "X", "×": "X", "N": "X", "NO": "X", "미지원": "X", "불가": "X",
@@ -91,7 +92,15 @@ def normalize_strength(value: Any, mandatory: bool, fallback: Any = None) -> str
 
 
 def load_rows(path: Path) -> list[dict[str, Any]]:
-    text = path.read_text(encoding="utf-8-sig")
+    raw = path.read_bytes()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        if path.suffix.lower() == ".json":
+            raise
+        text = raw.decode("cp949")  # Excel on Korean Windows saves "CSV" in the system code page
+    # As read_text() did: line ends become one newline, so a quoted multi-line cell keeps a single line break.
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     if path.suffix.lower() == ".json":
         data = json.loads(text, object_pairs_hook=_unique_json_members)
         if isinstance(data, dict) and "requirements" in data:
@@ -246,6 +255,11 @@ def to_audit_requirements(rows: list[dict[str, str]]) -> list[dict]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # a console in another code page must not turn a report into a crash
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("input", type=Path)
     ap.add_argument("-o", "--output", type=Path)
@@ -265,7 +279,7 @@ def main(argv: list[str] | None = None) -> int:
             if not key or key in seen:
                 raise ValueError(f"empty or duplicate requirement ID: {row['id']!r}")
             seen.add(key)
-    except (OSError, json.JSONDecodeError, ValueError, csv.Error) as exc:
+    except (OSError, json.JSONDecodeError, ValueError, csv.Error, RecursionError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     if args.format == "md":

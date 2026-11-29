@@ -264,6 +264,11 @@ def problems_in(ledger: dict, base: Path) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # a console in another code page must not turn a report into a crash
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     i = sub.add_parser("init")
@@ -298,6 +303,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"wrote {a.output} ({len(ledger['slides'])} slides); fill it in as you look, then run check")
             return 0
         ledger = json.loads(a.ledger.read_text(encoding="utf-8-sig"))
+        if not isinstance(ledger, dict) or not isinstance(ledger.get("slides", []), list) \
+                or not all(isinstance(item, dict) for item in ledger.get("slides", [])):
+            raise ValueError("the ledger must be an object whose slides are objects (create it with `init`)")
         if a.cmd == "sync":
             base = a.ledger.resolve().parent
             fresh, summary = sync(ledger, base, a.png_dir)
@@ -364,8 +372,13 @@ def main(argv: list[str] | None = None) -> int:
         print("REVIEW-LEDGER: " + ("COMPLETE" if not problems else f"INCOMPLETE ({len(problems)} problem(s))")
               + " (proves every page was recorded as seen, not that the judgments are right)")
         return 1 if problems else 0
-    except (OSError, ValueError, KeyError, zipfile.BadZipFile) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, zipfile.BadZipFile) as exc:
         print(f"cannot read: {type(exc).__name__}: {str(exc)[:100]}", file=sys.stderr)
+        return 2
+    except Exception as exc:  # noqa: BLE001 - python-pptx raises its own type for a file that is not a package
+        if type(exc).__name__ != "PackageNotFoundError":
+            raise
+        print("cannot read: the deck is not a PPTX package (damaged, or encrypted by a DRM agent)", file=sys.stderr)
         return 2
 
 

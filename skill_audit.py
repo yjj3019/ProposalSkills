@@ -173,6 +173,11 @@ def root_license_id(repo: Path) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # a console in another code page must not turn a report into a crash
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("skills_dir", nargs="?", type=Path, default=REPO / "skills")
     parser.add_argument("--root-license", default=None, help="SPDX id of the repository (default: plugin.json license)")
