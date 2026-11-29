@@ -57,7 +57,17 @@ def is_placeholder_owner(raw: str) -> bool:
         return True
     if re.fullmatch(r"(?:owner|who|name|person|담당자|이름)", plain):   # an unfilled template slot such as <who> or [owner]
         return True
-    return any(word in plain for word in PLACEHOLDER_WORDS)
+    return any(_has_word(plain, word) for word in PLACEHOLDER_WORDS)
+
+
+def _has_word(plain: str, word: str) -> bool:
+    """`word` as a word of its own. "tba" inside a longer Latin word is not it, and 미정 after one syllable at the start of
+    a word is a name (김미정 부장), not "undecided": a real owner was refused as a placeholder."""
+    if word == "미정":
+        return re.search(r"(?:(?<![가-힣])|(?<=[가-힣]{2}))미정", plain) is not None
+    if word.isascii():
+        return re.search(r"(?<![a-z0-9])" + re.escape(word) + r"(?![a-z0-9])", plain) is not None
+    return word in plain
 ISO_DEADLINE = re.compile(
     r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(?:Z|[+-](\d{2}):?(\d{2}))")
 

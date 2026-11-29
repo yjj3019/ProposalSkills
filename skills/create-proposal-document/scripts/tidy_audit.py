@@ -21,6 +21,7 @@ Measured per deck
     (a badge on a card) and a label over a picture are intentional and not reported
   - text-only slides: content slides with no chart, picture or diagram shapes (tables and paragraphs only), the "must be
     read, not seen" look
+Not measured, and reported as NOT INSPECTED: text inside a group, and the place of a shape that has no position of its own.
 
 Usage:
     python tidy_audit.py deck.pptx
@@ -143,6 +144,16 @@ def _geometry(slide, slide_w: int, slide_h: int) -> dict:
     return {"off_slide": off, "overlaps": overlaps, "overflow": overflow}
 
 
+def _group_has_text(group) -> bool:
+    for child in getattr(group, "shapes", ()):
+        if getattr(child, "shape_type", None) == 6:
+            if _group_has_text(child):
+                return True
+        elif (child.has_text_frame and child.text_frame.text.strip()) or getattr(child, "has_table", False):
+            return True
+    return False
+
+
 def _runs(text_frame):
     for paragraph in text_frame.paragraphs:
         yield from paragraph.runs
@@ -155,13 +166,22 @@ def measure(path: Path) -> dict:
     band_top, band_bottom = BODY_TOP * slide_h, BODY_BOTTOM * slide_h
     sizes: Counter = Counter()
     families: Counter = Counter()
-    unresolved = 0
+    unresolved = unplaced = grouped_text = 0
     slides = []
     for number, slide in enumerate(prs.slides, 1):
         xs, ys, chars, rules, shapes = [], [], 0, 0, 0
         frames = []
         spans, graphics, picture_or_chart = [], 0, False
         for shape in slide.shapes:
+            if getattr(shape, "shape_type", None) == 6 and _group_has_text(shape):
+                grouped_text += 1
+            if None in (shape.left, shape.top, shape.width, shape.height):
+                # A placeholder that inherits its position from a layout that no longer has it, or a shape saved
+                # without one: its text is still counted, its place is not measured, and the report says so.
+                unplaced += 1
+                if shape.has_text_frame and shape.text_frame.text.strip():
+                    frames.append(shape.text_frame)
+                continue
             background = shape.width >= 0.95 * slide_w and shape.height >= 0.9 * slide_h
             if not background:
                 spans.append((max(shape.top, band_top), min(shape.top + shape.height, band_bottom)))
@@ -206,7 +226,7 @@ def measure(path: Path) -> dict:
                        "fill": round(covered / (band_bottom - band_top), 2) if band_bottom > band_top else 1.0,
                        "visual": bool(picture_or_chart or graphics >= DIAGRAM_SHAPES)})
     return {"file": str(path), "slides": slides, "font_sizes": sorted(sizes), "font_families": dict(families),
-            "runs_without_size": unresolved,
+            "runs_without_size": unresolved, "shapes_without_position": unplaced, "groups_with_text": grouped_text,
             "near_miss": sum(s["near_x"] + s["near_y"] for s in slides),
             "rules_total": sum(s["rules"] for s in slides), "shapes_total": sum(s["shapes"] for s in slides),
             "chars_max": max((s["chars"] for s in slides), default=0),
@@ -249,6 +269,12 @@ def warnings(report: dict, max_sizes: int, max_near: int, max_rules: int, max_ch
             out.append(f"slide {s['slide']}: {s['chars']} characters (limit {max_chars}); split or cut")
     if report["runs_without_size"]:
         out.append(f"NOT INSPECTED: {report['runs_without_size']} text runs inherit their size, so the scale is incomplete")
+    if report.get("shapes_without_position"):
+        out.append(f"NOT INSPECTED: {report['shapes_without_position']} shape(s) have no position of their own, so alignment, "
+                   "fill and overlap were not measured for them")
+    if report.get("groups_with_text"):
+        out.append(f"NOT INSPECTED: {report['groups_with_text']} group(s) hold text that is not measured (size, density, fit); "
+                   "look at those slides")
     return out
 
 

@@ -41,7 +41,9 @@ Rules enforced by `check`
     slide may be seen on a contact sheet; `full` needs an image that exists, is not older than the deck and still has the SHA-256 it
     had when it was viewed
   - every content slide has all four rungs pass or waived (a waiver needs a reason); none is fail
-  - no Critical or Major finding is open; an accepted finding needs a reason
+  - no Critical or Major finding is open; an accepted finding needs a reason; a finding whose severity is not Critical,
+    Major or Minor, or whose status is not open, fixed or accepted, blocks (`set --finding` accepts either case and
+    stores the canonical word)
   - at least one revision is recorded, `not_inspected` is present, and no score fields exist
 
 Exit codes: 0 = complete, 1 = incomplete or invalid, 2 = usage error or unreadable file.
@@ -60,6 +62,20 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 RUNGS = ("plain", "busy", "glance", "unfinished")
+SEVERITIES = ("Critical", "Major", "Minor")
+FINDING_STATUSES = ("open", "fixed", "accepted")
+
+
+def finding_problem(finding: object) -> str | None:
+    """Why a finding cannot be judged, or None. `check` blocks on an open Critical or Major finding by exact word, so a
+    finding recorded as "major" or "Open" was an open serious finding that nothing blocked on."""
+    if not isinstance(finding, dict):
+        return "a finding must be an object"
+    if finding.get("severity") not in SEVERITIES:
+        return f"finding severity {finding.get('severity')!r} is not one of {', '.join(SEVERITIES)}"
+    if finding.get("status") not in FINDING_STATUSES:
+        return f"finding status {finding.get('status')!r} is not one of {', '.join(FINDING_STATUSES)}"
+    return None
 SCORE_KEYS = {"score", "rating", "quality_score", "grade"}
 MTIME_SLACK = 2.0
 
@@ -180,9 +196,12 @@ def sync(ledger: dict, base: Path, png_dir: Path | None) -> tuple[dict, dict]:
     orphans = list(ledger.get("orphaned_findings") or [])
     for leftover in (old for pool in old_by_hash.values() for old in pool):
         for f in leftover.get("findings") or []:
-            if f.get("severity") in {"Critical", "Major"} and f.get("status") == "open":
-                orphans.append({"was_slide": leftover.get("slide"), "severity": f["severity"], "text": f.get("text", ""),
-                                "status": "open", "reason": ""})
+            if not isinstance(f, dict):
+                continue
+            # a finding whose words cannot be read is kept too: dropping it with its slide would hide it from `check`
+            if finding_problem(f) or (f.get("severity") in {"Critical", "Major"} and f.get("status") == "open"):
+                orphans.append({"was_slide": leftover.get("slide"), "severity": f.get("severity"), "text": f.get("text", ""),
+                                "status": f.get("status"), "reason": ""})
     fresh["orphaned_findings"] = orphans
     removed = sum(len(v) for v in old_by_hash.values())
     fresh["deck"] = ledger["deck"]
@@ -250,11 +269,19 @@ def problems_in(ledger: dict, base: Path) -> list[str]:
                 elif value == "waived" and not str(s.get("waived_reason", "")).strip():
                     out.append(f"slide {n}: rung '{rung}' is waived without a reason")
         for f in s.get("findings") or []:
+            unreadable = finding_problem(f)
+            if unreadable:
+                out.append(f"slide {n}: {unreadable}")
+                continue
             if f.get("severity") in {"Critical", "Major"} and f.get("status") == "open":
                 out.append(f"slide {n}: open {f.get('severity')} finding: {str(f.get('text', ''))[:70]}")
             if f.get("status") == "accepted" and not str(f.get("reason", "")).strip():
                 out.append(f"slide {n}: an accepted finding needs a reason")
     for f in ledger.get("orphaned_findings") or []:
+        unreadable = finding_problem(f)
+        if unreadable:
+            out.append(f"orphaned finding: {unreadable}")
+            continue
         if f.get("severity") in {"Critical", "Major"} and f.get("status") == "open":
             out.append(f"an open {f.get('severity')} finding from old slide {f.get('was_slide')} has no slide any more: set its status "
                        f"to fixed, or to accepted with a reason, in `orphaned_findings`")
@@ -359,8 +386,15 @@ def main(argv: list[str] | None = None) -> int:
             if a.waived_reason is not None:
                 s["waived_reason"] = a.waived_reason
             if a.finding:
-                parts = (a.finding.split("|") + ["", "", "", ""])[:4]
-                s.setdefault("findings", []).append({"severity": parts[0], "status": parts[1] or "open", "text": parts[2], "reason": parts[3]})
+                parts = [part.strip() for part in (a.finding.split("|") + ["", "", "", ""])[:4]]
+                # "major" and "OPEN" mean what they say; anything else is refused here instead of being stored unjudged
+                severity = next((name for name in SEVERITIES if name.lower() == parts[0].lower()), parts[0])
+                status = next((name for name in FINDING_STATUSES if name == (parts[1] or "open").lower()), parts[1])
+                finding = {"severity": severity, "status": status, "text": parts[2], "reason": parts[3]}
+                if finding_problem(finding):
+                    print(f"--finding: {finding_problem(finding)}", file=sys.stderr)
+                    return 2
+                s.setdefault("findings", []).append(finding)
             if a.revisions is not None:
                 ledger["revisions"] = a.revisions
             a.ledger.write_text(json.dumps(ledger, ensure_ascii=False, indent=2), encoding="utf-8")

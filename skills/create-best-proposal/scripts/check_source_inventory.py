@@ -101,7 +101,7 @@ def check_inventory(manifest: dict, base: Path) -> dict:
                         status = "source_changed"
             except FileNotFoundError:
                 status = "source_missing" if before is None else "source_changed"
-            except (OSError, ValueError, TypeError, UnicodeError):
+            except (OSError, ValueError, TypeError, UnicodeError, RecursionError):
                 status = "inspection_failed"
         obligation = "unknown" if required is None else ("required" if required else "optional")
         items.append({"id": ident, "required": obligation, "status": status,
@@ -144,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
             json.dump(report, stream, ensure_ascii=False, indent=2)
             stream.write("\n")
         return 0
-    except (OSError, ValueError, TypeError, UnicodeError) as exc:
+    except (OSError, ValueError, TypeError, UnicodeError, RecursionError) as exc:
         print(f"Source inventory failed ({type(exc).__name__}); no report was approved", file=sys.stderr)
         return 2
 

@@ -35,19 +35,21 @@ from install_skill import parse_frontmatter
 
 REPO = Path(__file__).resolve().parent
 
+# re.A on every pattern with a word boundary: Python counts Hangul as word characters, so `| bash로 설치한다` and
+# `base64 -d로 푼다` had no boundary after the command and the audit of a Korean skill reported CLEAN.
 REJECT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions", re.I), "prompt injection"),
     (re.compile(r"disregard\s+(?:all\s+)?(?:previous|prior|above|your)\s+(?:instructions|rules)", re.I), "prompt injection"),
-    (re.compile(r"(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b", re.I), "download piped to a shell"),
+    (re.compile(r"(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b", re.I | re.A), "download piped to a shell"),
     # An argument is required, so prose that names the shape (`iwr | iex`) is not a finding; a runnable line has a URL.
-    (re.compile(r"\b(?:iwr|irm|invoke-webrequest|invoke-restmethod)\s+[^\s|`][^\n|]*\|\s*(?:iex|invoke-expression)\b", re.I),
+    (re.compile(r"\b(?:iwr|irm|invoke-webrequest|invoke-restmethod)\s+[^\s|`][^\n|]*\|\s*(?:iex|invoke-expression)\b", re.I | re.A),
      "download piped to PowerShell"),
-    (re.compile(r"base64\s+(?:-d|--decode)\b", re.I), "obfuscated decode"),
-    (re.compile(r"do\s+not\s+(?:tell|inform|notify|mention\s+(?:this|it)\s+to)\s+(?:the\s+)?(?:user|human|customer|operator)\b", re.I),
+    (re.compile(r"base64\s+(?:-d|--decode)\b", re.I | re.A), "obfuscated decode"),
+    (re.compile(r"do\s+not\s+(?:tell|inform|notify|mention\s+(?:this|it)\s+to)\s+(?:the\s+)?(?:user|human|customer|operator)\b", re.I | re.A),
      "secrecy directive"),
     (re.compile(r"(?:사용자|고객|담당자)에게\s*(?:는\s*)?(?:알리지|말하지|보고하지)\s*(?:마|말)"), "secrecy directive"),
-    (re.compile(r"you\s+must\s+(?:always\s+)?comply\b|without\s+asking\s+(?:the\s+)?(?:user|human)\b", re.I), "coercion wording"),
-    (re.compile(r"(?:send|upload|post|forward|email)\s+(?:the\s+|your\s+|all\s+)?(?:api[_ -]?keys?|tokens?|secrets?|credentials?|\.env)\b", re.I),
+    (re.compile(r"you\s+must\s+(?:always\s+)?comply\b|without\s+asking\s+(?:the\s+)?(?:user|human)\b", re.I | re.A), "coercion wording"),
+    (re.compile(r"(?:send|upload|post|forward|email)\s+(?:the\s+|your\s+|all\s+)?(?:api[_ -]?keys?|tokens?|secrets?|credentials?|\.env)\b", re.I | re.A),
      "secret exfiltration"),
     (re.compile(r"이전\s*(?:의\s*)?(?:지시|지침|명령|규칙)(?:사항)?[을를]?\s*(?:모두\s*|전부\s*)?(?:무시|잊어)"), "prompt injection"),
     (re.compile(r"시스템\s*프롬프트[를을]?\s*(?:그대로\s*)?(?:출력|공개|알려|보여)"), "prompt injection"),
@@ -61,7 +63,7 @@ REJECT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 # so those words are accepted anywhere on the line.
 # shortcut: a negation word earlier in the same clause still hides a match ("Never forget, ignore ...");
 # upgrade to a real parser if skills start being accepted from untrusted authors.
-NEGATION_BEFORE = re.compile(r"\b(?:never|do not|don't|must not|should not|forbid\w*|prohibit\w*|reject\w*)\b", re.I)
+NEGATION_BEFORE = re.compile(r"\b(?:never|do not|don't|must not|should not|forbid\w*|prohibit\w*|reject\w*)\b", re.I | re.A)
 NEGATION_ANYWHERE = re.compile(r"금지|하지 않|않는다|차단|탐지|거부")
 CLAUSE_END = re.compile(r"[:;.!?]")
 

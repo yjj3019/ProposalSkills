@@ -28,10 +28,12 @@ from pathlib import Path
 UNITS = r"(?:%|퍼센트|원|억|만|천|조|명|개월|개|건|월|년|일|주|M/M|MM|GB|TB|MB|ms|초|분|시간|배|점|ea|EA|x)?"
 DATE_RE = re.compile(r"\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}월\s*\d{1,2}일")
 URL_RE = re.compile(r"https?://[^\s)>\]]*[^\s)>\].,;:!?'\"]")  # sentence punctuation is not part of the link
-ID_RE = re.compile(r"\b[A-Z]{2,6}-\d{1,5}\b")
+# ASCII lookarounds, not \b or \w: Hangul counts as a word character, so "SFR-001은" was not an ID and the 3 of
+# "총3명" was not a number, and an edit that changed either one passed.
+ID_RE = re.compile(r"(?<![A-Za-z0-9_])[A-Z]{2,6}-\d{1,5}(?![A-Za-z0-9_])")
 QUOTE_RE = re.compile(r"[\"“”]([^\"“”\n]{2,})[\"“”]")
 CODE_RE = re.compile(r"```.*?```|`[^`\n]+`", re.S)
-NUMBER_RE = re.compile(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)\s*" + UNITS)
+NUMBER_RE = re.compile(r"(?<![A-Za-z0-9_.])(\d[\d,]*(?:\.\d+)?)\s*" + UNITS)
 HEDGE_RE = re.compile(r"\[(?:unverified|NOT INSPECTED|TBD)\]|TBD|추정|예정|약\s?\d|가정|미확인|검토 중|협의 후", re.I)
 NEGATION_RE = re.compile(r"않|없|못\s|불가|아니|\bnot\b|\bno\b|\bnever\b|\bcannot\b", re.I)
 BLOCKING = ("numbers", "dates", "ids", "urls", "quotes", "code", "hedges")

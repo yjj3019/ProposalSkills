@@ -83,3 +83,19 @@ Gate-hardening rounds and their longer reasoning stay in [gate-hardening-2026-09
 - **Revisit only if:** the chart reader can tell which values have a printed data label.
 - **Lives in:** `skills/create-proposal-document/scripts/quality_gate.py`, `skills/create-proposal-document/scripts/check_numbers.py`
 - **Pinned by:** `test_full_audit_findings.py::BodyDefinitionTests.test_there_is_one_definition_of_the_printed_body`
+
+### D10 The edge of a token is an ASCII lookaround, never `\b`
+
+- **Decision:** A pattern for a token made of Latin letters and digits (a requirement ID, a key, an address, a number) ends with `(?<![A-Za-z0-9_])` and `(?![A-Za-z0-9_])`. `\b` stays only in patterns for XML markup and in the two listed places where the rule is about Korean words.
+- **Why:** Python counts Hangul as word characters, so `REQ-001을`, `키는 AKIA...입니다` and `총3명` have no word boundary. The scanner reported CLEAN for a key written in a Korean sentence, the mapping check said a body answered no requirement, and an edit that changed a number passed.
+- **Revisit only if:** the documents these tools read stop being Korean.
+- **Lives in:** `skills/create-best-proposal/scripts/sensitive_scan.py`, `skills/create-proposal-document/scripts/mapping_check.py`, `skills/create-proposal-document/scripts/edit_preservation.py`, `skills/create-proposal-document/scripts/deck_check.py`, `skill_audit.py`
+- **Pinned by:** `test_full_audit_findings_4.py::TokenNextToKoreanTextTests.test_no_shipped_pattern_puts_a_word_boundary_on_a_token`
+
+### D11 A ledger text that contains an unresolved marker is unresolved; a name is not a marker
+
+- **Decision:** `proposal_gate.py` reads a field as a placeholder when it contains `추후`, `확인 필요`, `미정`, `TBD` and the like, also inside a longer sentence. A requirement text such as "추후 확장을 고려한 구조" is therefore refused in a submission audit and has to be reworded. The one exception is `미정` after a single syllable at the start of a word, which is a name (김미정).
+- **Why:** The gate cannot tell "decided later" written as a requirement from the same words left as an open slot, and a submission that still holds an open slot is the costlier error; the existing tests pin sentences such as "미정산 채무 여부 확인 필요" as unresolved. A reviewer or owner named 김미정 is a real person, and refusing the name blocked a correct audit with no rewording available.
+- **Revisit only if:** authors report correct submission ledgers blocked by this rule more often than open slots are caught by it.
+- **Lives in:** `skills/create-winning-proposal/scripts/proposal_gate.py`, `skills/create-best-proposal/scripts/check_decision_answer.py`, `skills/create-proposal-document/scripts/quality_gate.py`
+- **Pinned by:** `test_gate_integrity.py::StageAndLabelTests.test_submission_eligibility_requires_identifiable_criteria`, `test_full_audit_findings_4.py::NameIsNotAPlaceholderTests.test_the_gate_reads_a_name_as_a_name`

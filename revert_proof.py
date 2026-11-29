@@ -13,6 +13,7 @@ How it decides (both trees come from `git archive`, so uncommitted edits are not
   3. The base tree gets the change's tests, fixtures and documents laid over it, but keeps the base's shipped code.
   4. Each changed test file runs on that tree and on the head. A test that fails there and passes on the head is proof.
      A test that fails on both is not proof and blocks, because the change itself is broken or the host cannot run it.
+     A test file that times out or prints no result on the old code is not proof either: nothing was seen to fail.
 
 Exit 0: no shipped code changed, the title says no behaviour changes, or at least one test is proven.
 Exit 1: shipped code changed and no test is proven (none added, all pass on the old code, or the head fails).
@@ -141,11 +142,17 @@ def judge(repo: Path, base: str, head: str, title: str, timeout: int) -> tuple[i
         crashed = False
         for test in tests:
             _, head_failed, head_crash = run_test_file(head_tree, test, timeout)
-            _, base_failed, _ = run_test_file(base_tree, test, timeout)
+            _, base_failed, base_crash = run_test_file(base_tree, test, timeout)
             crashed = crashed or head_crash
             if head_failed:
                 broken += len(head_failed)
                 lines.append(f"fails on the change itself ({test}): {sorted(head_failed)[:3]}")
+            if base_crash:
+                # A run that timed out or printed no result on the old code did not show a test failing there. Counting
+                # its marker made a slow machine a proof. (A test that cannot be imported on the old code still reports
+                # a result, as an error, and counts.)
+                lines.append(f"not proof ({test}): no result on the old code: {sorted(base_failed)[:1]}")
+                continue
             proven += sorted(base_failed - head_failed)
     pinned_note = "tests that pass on the old code only pin behaviour that was already there"
     if crashed:

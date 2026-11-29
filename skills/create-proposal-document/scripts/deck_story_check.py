@@ -27,7 +27,7 @@ import re
 import sys
 from pathlib import Path
 
-from deck_stage_gate import LABELS, MIN_TITLE, STRUCTURAL, norm
+from deck_stage_gate import LABELS, MIN_TITLE, is_structural, norm
 
 SENTENCE_END = re.compile(r"(?:다|요|함|임|음|됨|\.|[0-9%])$")
 FIGURE = re.compile(r"\d[\d,]*(?:\.\d+)?\s*(?:%|퍼센트|배|명|억|만|천|건|개월|개|일|년|원|시간|분|초)")
@@ -46,7 +46,7 @@ def check(deck: dict) -> tuple[list[str], list[str], list[str]]:
         if not isinstance(slide, dict):
             blocked.append(f"slide {index}: must be an object")
             continue
-        if slide.get("type") in STRUCTURAL:
+        if is_structural(slide):
             continue
         title = norm(slide.get("title", ""))
         ghost.append(f"{index:>3}. {title or '(no title)'}")

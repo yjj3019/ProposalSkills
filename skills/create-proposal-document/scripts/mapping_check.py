@@ -24,7 +24,9 @@ import sys
 import zipfile
 from pathlib import Path
 
-REQ_RE = re.compile(r"\bREQ[-_]?\d{1,6}\b", re.IGNORECASE)
+# ASCII lookarounds, not \b: Hangul counts as a word character, so "REQ-001을 충족한다" had no boundary after the ID
+# and a body that answered every requirement was reported as answering none.
+REQ_RE = re.compile(r"(?<![A-Za-z0-9_])REQ[-_]?\d{1,6}(?![A-Za-z0-9_])", re.IGNORECASE)
 
 
 def _unique_json_members(pairs):

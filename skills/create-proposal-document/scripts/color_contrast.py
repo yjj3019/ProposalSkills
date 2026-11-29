@@ -63,6 +63,12 @@ def slide_issues(slide) -> tuple[list[str], int]:
                 own = solid_rgb(shape.fill)
                 behind = background
                 for other in reversed(previous):
+                    if None in (shape.left, shape.top, shape.width, shape.height,
+                                other.left, other.top, other.width, other.height):
+                        # A shape without a position of its own (an inherited placeholder): what lies behind the text
+                        # cannot be told, so the run is counted as not inspected instead of crashing or passing.
+                        behind = None
+                        break
                     intersects = (other.left < shape.left + shape.width and other.top < shape.top + shape.height
                                   and other.left + other.width > shape.left
                                   and other.top + other.height > shape.top)

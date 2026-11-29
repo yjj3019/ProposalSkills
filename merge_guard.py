@@ -69,7 +69,10 @@ def main(argv: list[str] | None = None, runner=run_gh) -> int:
         view = json.loads(runner(["pr", "view", args.pr, "--json", fields]))
         checks = json.loads(runner(["pr", "checks", args.pr, "--json", "name,bucket"]) or "[]")
         after = json.loads(runner(["pr", "view", args.pr, "--json", fields]))
-    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+        if not isinstance(view, dict) or not isinstance(after, dict) or not isinstance(checks, list) \
+                or not all(isinstance(check, dict) for check in checks):
+            raise ValueError("gh returned an unexpected shape (an object for the view and a list of objects for the checks are expected)")
+    except (OSError, RuntimeError, ValueError, RecursionError, subprocess.SubprocessError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
     problems = evaluate(checks, view, list(REQUIRED) + args.require)

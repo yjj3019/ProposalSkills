@@ -68,6 +68,44 @@ Fixed
 - `references/architecture-review-runner.py` took no arguments, so `--help` replaced the two tracked reports and wrote the
   local folder path into them. It parses arguments first, has `--output-dir`, and never writes the local path.
   Regression tests: `test_full_audit_findings.py`.
+- Fourth audit pass (the files the third pass had not read line by line). A token written against Korean text was not seen,
+  because the patterns ended in a word boundary and Python counts Hangul as word characters:
+  - `sensitive_scan.py` reported CLEAN for a key, token, password, connection string or address such as `키는 AKIA...입니다`
+    or a mail address followed by `으로`.
+  - `mapping_check.py` and `plan_coverage.py` did not see `REQ-001을`, so a body that answered every requirement was reported as
+    answering none. `deck_check.py --require-req-ids` did not see `R12를`.
+  - `edit_preservation.py` passed an edit that changed `총3명` to `총5명`, or `SFR-001은` to `DAR-001은`.
+  - `proposal_gate.py`, `check_decision_answer.py` and `quality_gate.py` refused a reviewer, owner or staff member named 김미정
+    as the placeholder `미정`.
+  - `skill_audit.py` reported CLEAN for `curl ... | bash로 설치한다`, `base64 -d로 푼다` and four more instruction patterns in a
+    Korean skill.
+- `sensitive_scan.py` did not read a credential whose name is part of a longer identifier (`db_password = "..."`,
+  `client_secret`, `SECRET_KEY`).
+- `proposal_gate.py` accepted `TBD` as the reviewer who closed a critical defect, as the reason and reviewer that take a
+  mandatory requirement out of the count, and as the owner of a bid condition. A criterion whose parent's parent is not in the
+  ledger ended the gate with a KeyError.
+- `score_completeness.py` showed the requirements and attachments dimensions as done for a requirement marked by `strength`
+  and for an attachment without `required`, while the gate blocked on both.
+- `review_ledger.py check` reported COMPLETE with an open major finding recorded as `major|open|...`. `set` now stores the
+  canonical word or refuses the finding, and `check` blocks on a finding it cannot read.
+- `render_delta.py` ordered pages by file name: from 100 pages on, slide 11 got the picture of page 100. A contact sheet that
+  could not be built left the pages installed and no state file, a folder the tool then refused; sheets are built before the
+  output folder is touched.
+- `xlsx_check.py --recalc` blocked a correct workbook, because it compared the string-table numbers of text cells, which
+  LibreOffice renumbers. Only formula cells are compared. A renderer that does not answer is NOT INSPECTED.
+- `tidy_audit.py`, `deck_check.py` and `review_ledger.py init` ended with a TypeError on a shape without a position of its
+  own. The shape's text is counted and its place is reported as NOT INSPECTED; `tidy_audit.py` also reports text inside a
+  group, which it does not measure.
+- `trigger_eval_run.py`: an unreadable cases file exited 1 (FAIL) and is NOT VERIFIED now; a host whose worker stopped left no
+  row and the run could print PASS, and now gets a NOT VERIFIED row; a run that printed no event at all passed a near-miss
+  prompt as "no skill used" and is an error now; a report that cannot be written is said so (exit 2).
+- `revert_proof.py` counted a test file that only timed out on the old code as proof.
+- Exit 2 instead of a traceback: a slide `type` that is not text (`deck_story_check.py`, `deck_stage_gate.py`), deeply nested
+  JSON in seven more tools, a package the reader refuses (`plain_language_check.py`), unexpected `gh` output
+  (`merge_guard.py`). `hook_guard_bash.py` denies hook input it cannot parse instead of letting the command run.
+- `handoff_lint.py` reads a path written as `code` in the file table. `gate_mutation_probe.py` no longer fails on a scratch
+  folder it cannot delete after a timeout.
+  Regression tests: `test_full_audit_findings_4.py`. Decisions D10 and D11 record the two rules.
 
 Changed
 - `trigger_eval_run.py`: a timed-out run of a should-trigger prompt is unmeasured, not a miss. The verdict is given only when the

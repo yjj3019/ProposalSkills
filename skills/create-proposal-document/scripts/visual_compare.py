@@ -192,7 +192,7 @@ def main() -> int:
                          max_changed_ratio=args.max_changed_ratio, dpi=args.dpi, channel_delta=args.channel_delta)
         print(result["status"])
         return {"SAME": 0, "DIFFERENT": 1, "ERROR": 2, "NOT-RUN": 2, "INCOMPARABLE": 3}[result["status"]]
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         print(f"Comparison failed: {type(exc).__name__}", file=sys.stderr)
         return 2
 

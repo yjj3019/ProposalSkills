@@ -49,10 +49,17 @@ def norm(text: str) -> str:
     return re.sub(r"\s+", " ", str(text)).strip()
 
 
+def is_structural(slide: dict) -> bool:
+    """A cover, contents, section or closing slide. A `type` that is not text is not one of them (and must not be looked
+    up in a set: a list there ended both checks with a traceback)."""
+    kind = slide.get("type")
+    return isinstance(kind, str) and kind in STRUCTURAL
+
+
 def load_json(path: Path, problems: list[str], label: str):
     try:
         return json.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         problems.append(f"{label}: cannot read ({type(exc).__name__})")
         return None
 
@@ -79,7 +86,10 @@ def check(workspace: Path) -> list[str]:
             files[name] = target
     if route in APPROVAL_ROUTES and "design_spec" in files:
         entry = stages["design_spec"]
-        digest = hashlib.sha256(files["design_spec"].read_bytes()).hexdigest()
+        try:
+            digest = hashlib.sha256(files["design_spec"].read_bytes()).hexdigest()
+        except OSError as exc:
+            return problems + [f"design_spec: cannot read ({type(exc).__name__})"]
         approver = entry.get("approved_by")
         if not isinstance(approver, str) or not approver.strip():
             problems.append("design_spec: not approved (approved_by is empty); this gate is blocking")
@@ -108,7 +118,7 @@ def check(workspace: Path) -> list[str]:
                 problems.append("slides.json: slides must be objects")
             if plan:
                 deck_titles = [norm(s.get("title", "")) for s in slides
-                               if isinstance(s, dict) and s.get("type") not in STRUCTURAL]
+                               if isinstance(s, dict) and not is_structural(s)]
                 plan_titles = [norm(r.get("action_title", "")) for r in plan["slides"] if isinstance(r, dict)]
                 if deck_titles != plan_titles:
                     problems.append(f"slides.json content titles do not match page_plan ({len(deck_titles)} vs {len(plan_titles)}, or order/text differs)")

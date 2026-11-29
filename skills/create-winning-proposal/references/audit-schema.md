@@ -202,7 +202,10 @@ could yield READY. The following three guard categories close that gap.
 - **Placeholders are not evidence**: treat `TBD`, `TODO`, `???`, `[NEEDS INPUT]`,
   Korean placeholder inputs `입력요망`, `미정`, etc. as empty and block in
   `evidence_refs`, `render.artifact_hash/tool/evidence`, `package.artifact_hash/tool/reviewer`,
-  `submission.rehearsal_evidence/receipt_plan`, `regulatory_checks[].evidence`, `defects[].closure_evidence`.
+  `submission.rehearsal_evidence/receipt_plan`, `regulatory_checks[].evidence`, `defects[].closure_evidence`,
+  `defects[].reviewer`, `bid_conditions[].owner`, and the `rationale` and `reviewer` of a `not-applicable` requirement.
+  The words block inside a longer sentence too (`추후 확장을 고려한 구조` is refused: reword it). A name is not a
+  placeholder: `김미정 주무관` is accepted.
 - **Strict booleans**: `accepted`, `present`, `cleared`, `verified`, `inspected`,
   `owner_approved`, `met`, `curable`, `mandatory`, `required` accept only JSON `true`/`false`.
   Strings such as `"yes"`/`"pending"`/`"no"` mean INVALID AUDIT (exit 2).

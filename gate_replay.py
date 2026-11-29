@@ -70,7 +70,7 @@ def seed_documents(repo: Path) -> list[dict]:
     for name in filter(None, names):
         try:
             data = json.loads((repo / name).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             continue
         if isinstance(data, dict) and "bid_decision" in data:
             seeds.append(data)
