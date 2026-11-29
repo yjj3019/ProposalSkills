@@ -429,7 +429,8 @@ class MalformedInputTests(Workspace):
 
     def test_deeply_nested_json_is_a_usage_error(self):
         deep = self.tmp / "deep.json"
-        deep.write_text("[" * 5000 + "]" * 5000, encoding="utf-8")
+        # deep enough for every interpreter: 3.12 on Linux parses 5,000 levels without complaint
+        deep.write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
         text = self.tmp / "x.md"
         text.write_text("내용\n", encoding="utf-8")
         for script, args in ((DOC_SCRIPTS / "build_deck.py", [deep, "-o", self.tmp / "o.pptx"]),
