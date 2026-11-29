@@ -7,6 +7,7 @@ Findings are evidence-backed checks against the filesystem, not freeform prose.
 
 from __future__ import annotations
 
+import sys
 import json
 import re
 import statistics
@@ -359,7 +360,7 @@ def run_all() -> dict:
     return {
         "meta": {
             "generated_at": datetime.now(KST).isoformat(),
-            "root": str(ROOT),
+            "root": "<repo root>",  # never the local path: the report is a tracked file
             "skills": ev["skills"],
             "evidence": ev,
             "method": "10 persona-weighted architecture reviews over shared evidence scores + deterministic jitter",
@@ -486,9 +487,21 @@ def render_markdown(data: dict) -> str:
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):  # a console in another code page must not turn a report into a crash
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+    import argparse
+    parser = argparse.ArgumentParser(description="Run the ten architecture-review lenses and write the two report files. "
+                                     "Without --output-dir the tracked reports under references/ are replaced.")
+    parser.add_argument("--output-dir", type=Path, default=ROOT / "references",
+                        help="folder for architecture-review-10x.json and .md (default: references/)")
+    args = parser.parse_args()  # before anything is written: `--help` used to overwrite the tracked reports
     data = run_all()
-    out_json = ROOT / "references" / "architecture-review-10x.json"
-    out_md = ROOT / "references" / "architecture-review-10x.md"
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    out_json = args.output_dir / "architecture-review-10x.json"
+    out_md = args.output_dir / "architecture-review-10x.md"
     out_json.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     out_md.write_text(render_markdown(data), encoding="utf-8")
     print(f"wrote {out_md}")

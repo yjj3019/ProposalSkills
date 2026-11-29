@@ -33,6 +33,41 @@ Fixed
 - `gate_replay.py` and `gate_mutation_probe.py` put a time limit on their `git` calls and stop with an error when it is reached.
 - `Dockerfile` pins the base image by digest; Dependabot raises it.
   Regression tests: `test_analysis_findings.py`.
+- `check_numbers.py` never read a number cell of an XLSX, so every ledger value of a real price sheet was "not found" and
+  `unified_gate.py` blocked the workbook. Number cells are read as stored (`3.7E9` as `3700000000`, a percent-formatted `0.995`
+  as `99.5`); other display formats such as thousands scaling are not interpreted. A value that is only in a tab name or a print
+  header no longer counts as being in the body.
+- `quality_gate.py` and `check_numbers.py` each kept their own list of "body" labels, and the two disagreed. There is one
+  definition now, in `quality_gate.py`. A deck whose text is all SmartArt or charts, and a workbook whose text is all in text
+  boxes, is no longer refused as "no body" (a block introduced with the empty-body check).
+- `quality_gate.py --names` did not read the reviewer names that stay in a file after comments are deleted
+  (`ppt/commentAuthors.xml`, `word/people.xml`, the `w:author` attribute of tracked changes and comments). It does now, and
+  `package_inspect.py` reports how many such names remain.
+- `quality_gate.py` refuses a package whose main, relationship or body part declares a DTD (exit 2). Office does not open
+  such a file, and text behind an entity was invisible to the text search.
+- `package_inspect.py` reported "검사 완료" for a ZIP that is not a PPTX or DOCX. It now exits 2.
+- `sensitive_scan.py` read a fixed list of parts and tags inside an Office file and reported everything else as clean. It now
+  reads every XML part (masters, layouts, SmartArt, drawings, cell comments, inline-string cells, custom properties, print
+  headers) plus names, alternative text, reviewer names and link addresses. A member it does not read (a macro project) is
+  reported as UNSCANNED, and a ZIP that is not an Office package is UNSCANNED instead of CLEAN. A text box inside a paragraph
+  is reported once, not twice.
+- `sensitive_scan.py` skipped `.env`, `.env.local`, key files without a suffix, `.pem`, `.log` and `.ps1` in a folder walk and
+  called the folder CLEAN. A folder walk now reads every file that is text. Images and other binaries are still left out.
+- `mapping_check.py` (and `plan_coverage.py`) lost the header row of a matrix saved with a byte-order mark and reported every
+  row as "page missing"; a JSON matrix with the mark was unreadable. Both are read.
+- `build_deck.py` iterated a string letter by letter where it expected a list (`"req_ids": "REQ-001"` became
+  `R, E, Q, -, 0, 0, 1` on the slide) and still reported success. It now exits 2 and names the slide and field. A wrong shape
+  inside a slide is also exit 2 with the slide number, not a traceback that exits with the `--strict` code.
+- 35 command-line scripts did not set their console encoding, and `install_skill.py` set it after parsing arguments. On a
+  console in another code page (cp1252) `install_skill.py --help` and four other `--help` texts crashed, and reports that
+  print Korean crashed with the exit code that means "blocked". Every script sets UTF-8 output first.
+- Malformed input that ended in a traceback is a usage error (exit 2): a review ledger that is not an object, a deck that is
+  not a package in `review_ledger.py init`, and deeply nested JSON in ten scripts.
+- `bulk_matrix.py` read the digit `0` in the support column as "supported". It is an unknown code now. A CSV saved by Excel on
+  Korean Windows (cp949) is read.
+- `references/architecture-review-runner.py` took no arguments, so `--help` replaced the two tracked reports and wrote the
+  local folder path into them. It parses arguments first, has `--output-dir`, and never writes the local path.
+  Regression tests: `test_full_audit_findings.py`.
 
 Changed
 - `trigger_eval_run.py`: a timed-out run of a should-trigger prompt is unmeasured, not a miss. The verdict is given only when the

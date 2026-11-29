@@ -79,6 +79,11 @@ FOOTER_Y, FOOTER_H = int(6.95 * IN), int(0.3 * IN)
 BODY_H = CAPTION_Y - BODY_Y - int(0.1 * IN)
 BODY_W = W - 2 * M
 
+# Fields that must be arrays. A string here was iterated letter by letter: "REQ-001" became "R, E, Q, -, 0, 0, 1"
+# on the slide, and the build still reported success.
+LIST_FIELDS = ("req_ids", "items", "rows", "columns", "steps", "zones", "tasks", "people", "segments", "legend",
+               "month_labels", "keys")
+NESTED_LIST_FIELDS = ("items", "milestones", "req_ids")
 BODY_TYPES = {"matrix", "table", "process", "zones", "gantt", "staff", "cards", "bullets", "scoreboard", "triage", "weights"}
 ALL_TYPES = BODY_TYPES | {"cover", "toc", "section", "closing"}
 
@@ -797,8 +802,22 @@ class DeckBuilder:
             t = s.get("type")
             if t not in ALL_TYPES:
                 raise ValueError(f"slide {i}: unsupported type {t!r} (allowed: {sorted(ALL_TYPES)})")
+            for field in LIST_FIELDS:
+                if s.get(field) is not None and not isinstance(s[field], list):
+                    raise ValueError(f"slide {i} ({t}): {field} must be an array (got {type(s[field]).__name__}: {s[field]!r:.40}) "
+                                     "— 문자열을 주면 글자 단위로 쪼개진다")
+                for item in s.get(field) or []:
+                    for nested in NESTED_LIST_FIELDS:
+                        if isinstance(item, dict) and item.get(nested) is not None and not isinstance(item[nested], list):
+                            raise ValueError(f"slide {i} ({t}): {field}[].{nested} must be an array "
+                                             f"(got {type(item[nested]).__name__})")
             first = len(self.prs.slides)
-            getattr(self, t)(s)
+            try:
+                getattr(self, t)(s)
+            except (AttributeError, TypeError, KeyError, IndexError) as exc:
+                # A wrong shape inside a slide (a string where an object belongs, a number as the lead) is an input
+                # error (exit 2), not a traceback that exits with the --strict violation code.
+                raise ValueError(f"slide {i} ({t}): 입력 형식 오류 — {type(exc).__name__}: {exc}") from exc
             for index in range(first, len(self.prs.slides)):
                 slide = self.prs.slides[index]
                 if not self.template:
@@ -886,8 +905,8 @@ def main(argv: list[str] | None = None) -> int:
         b = DeckBuilder(spec, a.template, a.strict, a.profile)
         b.build()
         b.save(a.output)
-    except (OSError, ValueError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+    except (OSError, ValueError, RecursionError) as exc:
+        print(f"error: {str(exc)[:400]}", file=sys.stderr)
         return 2
     except Exception as exc:  # noqa: BLE001 - python-pptx raises its own type for a damaged default template
         if type(exc).__name__ == "PackageNotFoundError":

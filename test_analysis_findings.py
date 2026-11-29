@@ -83,7 +83,7 @@ class SpreadsheetCellTests(Workspace):
         path = fixtures.xlsx(self.tmp / "tab.xlsx", {
             "xl/workbook.xml": f'<workbook><sheets><sheet name="{NAME}" sheetId="1"/></sheets></workbook>',
             "xl/worksheets/sheet1.xml": SHEET.format(cells='<c r="A1"><v>3</v></c>', tail="")})
-        self.assertNamed(path, "시트 이름")
+        self.assertNamed(path, "탭 이름")
         path = self.workbook('<c r="A1"><v>3</v></c>', shared="<sst/>",
                              tail=f"<headerFooter><oddHeader>&amp;C{NAME} 제출용</oddHeader></headerFooter>")
         self.assertNamed(path, "머리말·바닥글")

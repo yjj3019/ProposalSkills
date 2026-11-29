@@ -581,6 +581,7 @@ def install_all(root: Path, names: list[str], force: bool) -> list[str]:
 
 
 def main() -> None:
+    _utf8_console()  # before argparse: --help prints '→' and Korean, which a cp1252 console cannot encode
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dest", help="Parent directory that stores AI skills")
     parser.add_argument(

@@ -253,6 +253,11 @@ def warnings(report: dict, max_sizes: int, max_near: int, max_rules: int, max_ch
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # a console in another code page must not turn a report into a crash
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("deck", type=Path)
     ap.add_argument("--json", action="store_true")

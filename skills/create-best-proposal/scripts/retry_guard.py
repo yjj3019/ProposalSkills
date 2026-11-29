@@ -61,13 +61,18 @@ def verdict(data: dict) -> tuple[str, str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # a console in another code page must not turn a report into a crash
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 1:
         print(__doc__, file=sys.stderr)
         return 2
     try:
         name, reason = verdict(json.loads(Path(args[0]).read_text(encoding="utf-8-sig")))
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         print(f"Invalid input: {exc}", file=sys.stderr)
         return 2
     print(f"RETRY-GUARD: {name} ({reason})")

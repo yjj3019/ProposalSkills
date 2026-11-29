@@ -5,7 +5,7 @@ Usage:
     python3 check_numbers.py 제안서.pptx --audit audit.json [--emit numbers.json]
     python3 check_numbers.py 제안서.pptx --numbers numbers.json
 
-Read the audit numbers[] ledger and check every entry against the document body. proposal_gate recalculates ledger sums and ratios; this script connects those values to actual slides. Generate notation variants for Korean proposals (3,700,000,000 / 37억 / 37억원 / 3.7억); block values not found in any notation. Skip internal intermediate values marked must_appear: false.
+Read the audit numbers[] ledger and check every entry against the document body. proposal_gate recalculates ledger sums and ratios; this script connects those values to actual slides. Generate notation variants for Korean proposals (3,700,000,000 / 37억 / 37억원 / 3.7억); block values not found in any notation. Skip internal intermediate values marked must_appear: false. XLSX number cells are read as stored (a percent-formatted cell as its percentage); other display formats such as thousands scaling are not interpreted, so write the ledger value the way the cell stores it.
 
 Exit codes: 0=matched (warnings possible), 1=mismatch blocked, 2=usage error or damaged file.
 """
@@ -21,7 +21,7 @@ from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
-from quality_gate import extract_labeled_blocks, normalize_text  # noqa: E402
+from quality_gate import extract_labeled_blocks, is_printed_body, normalize_text  # noqa: E402
 
 WARN = "[경고]"
 BLOCK = "[차단]"
@@ -66,13 +66,10 @@ def variants(value: float) -> list[str]:
     return sorted(set(out), key=len, reverse=True)
 
 
-# Evaluators read body content. Notes, layouts, masters, and document properties are not printed,
-# so they cannot prove body presence; ledger values only in notes leave the submitted body empty.
-BODY_LABELS = ("슬라이드", "문단", "본문", "시트")
-
-
+# Evaluators read body content. Notes, layouts, masters, tab names, print headers and document properties cannot
+# prove that a value is on the page. The list of body labels lives in quality_gate.py, the module that makes the labels.
 def _is_body(label: str) -> bool:
-    return any(label.startswith(prefix) for prefix in BODY_LABELS)
+    return is_printed_body(label)
 
 
 def document_text(path: Path, body_only: bool = True) -> str:

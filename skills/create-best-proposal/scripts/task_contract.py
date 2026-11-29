@@ -188,6 +188,11 @@ def advance(contract: dict, target: str, *, cause: str = "", blocker: str = "", 
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # a console in another code page must not turn a report into a crash
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="action", required=True)
     check = sub.add_parser("validate")
@@ -208,8 +213,8 @@ def main(argv: list[str] | None = None) -> int:
         contract = json.loads(args.contract.read_text(encoding="utf-8-sig"))
         if not isinstance(contract, dict):
             raise ValueError("contract must be an object")
-    except (OSError, ValueError) as exc:
-        print(f"Cannot read the contract: {type(exc).__name__}: {exc}", file=sys.stderr)
+    except (OSError, ValueError, RecursionError) as exc:
+        print(f"Cannot read the contract: {type(exc).__name__}: {str(exc)[:200]}", file=sys.stderr)
         return 2
     if args.action == "validate":
         problems = validate(contract)

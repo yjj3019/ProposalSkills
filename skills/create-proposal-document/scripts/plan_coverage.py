@@ -163,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
         for index, path in enumerate(args.plans, 1):
             name = path.stem if path.stem not in plans else f"{path.stem}#{index}"
             plans[name] = path.read_text(encoding="utf-8-sig")
-    except (OSError, ValueError, UnicodeDecodeError, KeyError) as exc:
+    except (OSError, ValueError, UnicodeDecodeError, KeyError, RecursionError) as exc:
         print(f"Cannot read input: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
     report = compare(matrix_ids, plans, weights)

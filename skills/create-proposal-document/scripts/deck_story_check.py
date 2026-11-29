@@ -69,13 +69,18 @@ def check(deck: dict) -> tuple[list[str], list[str], list[str]]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # a console in another code page must not turn a report into a crash
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("slides", type=Path)
     parser.add_argument("--strict", action="store_true", help="treat warnings as blocking")
     args = parser.parse_args(argv)
     try:
         deck = json.loads(args.slides.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         print(f"Cannot read slides.json: {type(exc).__name__}", file=sys.stderr)
         return 2
     ghost, blocked, warnings = check(deck)

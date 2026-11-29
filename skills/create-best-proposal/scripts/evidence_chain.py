@@ -198,6 +198,11 @@ def stale_commands(records: list[dict], base: Path = Path(".")) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # a console in another code page must not turn a report into a crash
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="action", required=True)
     add = sub.add_parser("append")
@@ -235,8 +240,8 @@ def main(argv: list[str] | None = None) -> int:
             return 1 if stale else 0
         problems = verify(records, args.check_artifacts)
         problems += anchor_problems(records, args.expect_head, args.expect_count)
-    except (OSError, ValueError) as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+    except (OSError, ValueError, RecursionError) as exc:
+        print(f"Error: {str(exc)[:200]}", file=sys.stderr)
         return 2
     for problem in problems:
         print(f"[BROKEN] {problem}")

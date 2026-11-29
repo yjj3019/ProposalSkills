@@ -5,7 +5,7 @@ Usage:
     python3 quality_gate.py 제안서.pptx [--names 금지명단.txt]
         [--palette "1F3864,8FAADC,..."] [--lang ko|en|both] [--stage draft|submission]
 
-Check exaggerated language (human review even with evidence), unresolved placeholders, residual forbidden names, and palette deviations (PPTX only). Scope includes PPTX slides, notes, layouts, masters, charts, comments; DOCX body including text boxes, headers, footers, footnotes, endnotes, comments; XLSX cells, tab names, print headers/footers, drawings, charts and comments; and document properties, including content invisible in rendered output. Forbidden names are also matched in shape names, alternative text, link addresses, formulas and the application/custom properties. A document with no readable body blocks at submission.
+Check exaggerated language (human review even with evidence), unresolved placeholders, residual forbidden names, and palette deviations (PPTX only). Scope includes PPTX slides, notes, layouts, masters, charts, comments; DOCX body including text boxes, headers, footers, footnotes, endnotes, comments; XLSX cells (text and numbers), tab names, print headers/footers, drawings, charts and comments; and document properties, including content invisible in rendered output. Forbidden names are also matched in shape names, alternative text, link addresses, formulas, the application/custom properties and the reviewer names that comments and tracked changes leave behind. A document with no readable body blocks at submission.
 --lang selects the exaggerated-language dictionary: ko (default), en, or both.
 --stage draft allows unresolved markers ([NEEDS INPUT]·입력요망) as nonblocking warnings; submission (default) blocks them. Theme-color NOT INSPECTED is always nonblocking.
 Exit codes: 0=pass (warnings possible), 1=blocked (list printed), 2=usage error or inspection unavailable.
@@ -195,7 +195,11 @@ def validate_package(z: zipfile.ZipFile, suffix: str) -> None:
         targets += [n for n in names if re.match(part_pattern, n)]
     for name in dict.fromkeys(targets):
         try:
-            ET.fromstring(z.read(name))
+            data = z.read(name)
+            # Office refuses a part with a DTD, and text behind an entity is invisible to the text search below.
+            if b"<!DOCTYPE" in data.upper() or b"<!ENTITY" in data.upper():
+                raise KeyError(f"{name}: DTD/엔티티 선언이 있는 XML 파트는 읽지 않는다 (Office도 열지 않는다)")
+            ET.fromstring(data)
         except ET.ParseError as exc:
             raise KeyError(f"{name} XML 파싱 실패: {exc}") from exc
         except KeyError as exc:
@@ -315,21 +319,22 @@ def _hwpx_blocks(z: zipfile.ZipFile) -> list[tuple[str, str]]:
 _CELL_RE = re.compile(r"<c\b([^>]*?)(?:/>|>(.*?)</c>)", re.DOTALL)
 _SI_RE = re.compile(r"<si\b[^>]*?(?:/>|>(.*?)</si>)", re.DOTALL)
 _SHEET_HEADER_RE = re.compile(r"<((?:odd|even|first)(?:Header|Footer))\b[^>]*>(.*?)</\1>", re.DOTALL)
-BODY_LABELS = ("슬라이드 ", "문단 ", "본문")
+# The one definition of "body", shared with check_numbers.py (two separate lists once disagreed about tab names).
+# Printed body: text the evaluator reads on the page. A sheet block holds cells only; tab names and print headers have
+# their own labels. Chart text is content of the document but its cached values need not be printed, so a chart
+# counts as "the document has content" and not as proof that a number is on the page.
+PRINTED_BODY_PREFIXES = ("슬라이드 ", "문단 ", "본문", "시트 ", "도식 ", "도형 ")
+CONTENT_PREFIXES = PRINTED_BODY_PREFIXES + ("차트 ",)
+
+
+def is_printed_body(label: str) -> bool:
+    return label.startswith(PRINTED_BODY_PREFIXES)
 
 
 def has_body_text(path: Path, blocks: list[tuple[str, str]]) -> bool:
     """True when the document itself carries inspectable content. Layout, master and property text exist in every
     package, so an image-only deck still returns blocks; those must not count as an inspected body."""
-    if any(label.startswith(BODY_LABELS) for label, _ in blocks):
-        return True
-    if path.suffix.lower() == ".xlsx":
-        if any(label.startswith("시트 ") and label != "시트 이름" for label, _ in blocks):
-            return True
-        with zipfile.ZipFile(path) as z:  # a sheet of numbers only has no text block and is not empty
-            return any(re.search(r"<v>[^<]", z.read(n).decode("utf-8", "ignore"))
-                       for n in z.namelist() if re.match(r"xl/worksheets/sheet\d+\.xml$", n))
-    return False
+    return any(label.startswith(CONTENT_PREFIXES) for label, _ in blocks)
 
 
 # Where an author-written name sits outside the visible text: shape and picture names, alternative text, link
@@ -343,6 +348,10 @@ _ATTRIBUTE_PARTS = {
     ".docx": r"word/(?:document|header\d+|footer\d+|footnotes|endnotes)\.xml$",
     ".xlsx": r"xl/drawings/drawing\d+\.xml$",
 }
+# Reviewer names stay in these parts after the comments themselves are deleted.
+_PEOPLE_PARTS = r"(?:ppt/commentAuthors\.xml|ppt/authors\.xml|word/people\.xml|word/comments\w*\.xml|xl/persons/[^/]+\.xml|xl/threadedComments/[^/]+\.xml)$"
+_PEOPLE_ATTR_RE = re.compile(r'\b(?:[A-Za-z0-9]+:)?(?:author|name|initials|displayName|userId)="([^"]*)"')
+_TRACKED_AUTHOR_RE = re.compile(r'\bw:(?:author|initials)="([^"]*)"')
 _LINK_PARTS = {
     ".pptx": r"ppt/(?:slides|notesSlides)/_rels/[^/]+\.rels$",
     ".docx": r"word/_rels/[^/]+\.rels$",
@@ -367,6 +376,13 @@ def extract_name_blocks(path: Path) -> list[tuple[str, str]]:
                       for v in _NAME_ATTR_RE.findall(element.group(1))]
             if any(values):
                 found.append((f"도형 이름·대체 텍스트 ({n})", "\n".join(v for v in values if v)))
+        people = [normalize_text(v) for n in sorted(names) if re.match(_PEOPLE_PARTS, n)
+                  for v in _PEOPLE_ATTR_RE.findall(read(n))]
+        if suffix == ".docx":  # tracked changes and comments carry the reviewer as an attribute, not as text
+            people += [normalize_text(v) for n in sorted(names) if re.match(_ATTRIBUTE_PARTS[suffix], n)
+                       for v in _TRACKED_AUTHOR_RE.findall(read(n))]
+        if any(people):
+            found.append(("검토자·작성자 이름", "\n".join(dict.fromkeys(v for v in people if v))))
         for n in sorted(n for n in names if re.match(_LINK_PARTS[suffix], n)):
             targets = [unquote(normalize_text(m.group(1))) for rel in _EXTERNAL_REL_RE.finditer(read(n))
                        if 'TargetMode="External"' in rel.group(0)
@@ -391,6 +407,38 @@ def extract_name_blocks(path: Path) -> list[tuple[str, str]]:
                 if (text + attrs).strip():
                     found.append((label, normalize_text(text + " " + attrs)))
     return found
+
+
+def _percent_styles(z: zipfile.ZipFile) -> set[int]:
+    """Cell style indexes whose number format shows a percentage (the stored value is then the fraction)."""
+    if "xl/styles.xml" not in z.namelist():
+        return set()
+    xml = z.read("xl/styles.xml").decode("utf-8", "ignore")
+    percent_formats = {9, 10} | {int(m.group(1)) for m in re.finditer(r'<numFmt\b[^>]*\bnumFmtId="(\d+)"[^>]*\bformatCode="([^"]*)"', xml)
+                                 if "%" in m.group(2)}
+    block = re.search(r"<cellXfs\b[^>]*>(.*?)</cellXfs>", xml, re.DOTALL)
+    if not block:
+        return set()
+    return {i for i, m in enumerate(re.finditer(r"<xf\b([^>]*)", block.group(1)))
+            for fmt in [re.search(r'\bnumFmtId="(\d+)"', m.group(1))] if fmt and int(fmt.group(1)) in percent_formats}
+
+
+def _number_text(raw: str, percent: bool) -> str:
+    """A stored cell number as the reader sees its digits: 3.7E9 -> 3700000000, 0.30000000000000004 -> 0.3, and a
+    percent-formatted 0.15 -> 15 (without the sign, so the wording dictionary does not read a figure as the claim '100%').
+    Other display formats (thousands scaling, dates) are not interpreted."""
+    try:
+        value = float(raw)
+    except ValueError:
+        return normalize_text(raw)
+    if value != value or value in (float("inf"), float("-inf")):
+        return normalize_text(raw)
+    if percent:
+        value *= 100
+    text = format(value, ".10g")
+    if "e" in text or "E" in text:
+        text = format(value, "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
 
 
 def extract_labeled_blocks(path: Path) -> list[tuple[str, str]]:
@@ -475,6 +523,7 @@ def extract_labeled_blocks(path: Path) -> list[tuple[str, str]]:
                 ss = z.read("xl/sharedStrings.xml").decode("utf-8", "ignore")
                 # An empty entry is written as <si/>; skipping it would shift every later index by one.
                 shared = [xml_text(m.group(1)) if (m.group(1) or "").strip() else "" for m in _SI_RE.finditer(ss)]
+            percent_styles = _percent_styles(z)
             sheet_names = {}
             if "xl/workbook.xml" in z.namelist():
                 wb = z.read("xl/workbook.xml").decode("utf-8", "ignore")
@@ -496,6 +545,12 @@ def extract_labeled_blocks(path: Path) -> list[tuple[str, str]]:
                         v = re.search(r"<v>(.*?)</v>", inner, re.DOTALL)
                         if v:
                             cells.append(normalize_text(v.group(1)))
+                    elif not re.search(r'\bt="(?:b|e|d)"', attrs):
+                        # A number. Price sheets are numbers: skipping them made every ledger value "not found".
+                        v = re.search(r"<v>([^<]+)</v>", inner)
+                        style = re.search(r'\bs="(\d+)"', attrs)
+                        if v:
+                            cells.append(_number_text(v.group(1), bool(style) and int(style.group(1)) in percent_styles))
                 text = "\n".join(c for c in cells if c)
                 if text.strip():
                     blocks.append((f"시트 {sheet_names.get(i, i)}", text))
@@ -503,9 +558,9 @@ def extract_labeled_blocks(path: Path) -> list[tuple[str, str]]:
                 printed = [normalize_text(re.sub(r'&"[^"]*"|&\d+|&[A-Za-z]', " ", normalize_text(m.group(2))))
                            for m in _SHEET_HEADER_RE.finditer(xml)]
                 if any(printed):
-                    blocks.append((f"시트 {sheet_names.get(i, i)} 머리말·바닥글", "\n".join(t for t in printed if t)))
-            if sheet_names:  # a tab name is read by the evaluator like any cell
-                blocks.append(("시트 이름", "\n".join(sheet_names.values())))
+                    blocks.append((f"인쇄 머리말·바닥글 (시트 {sheet_names.get(i, i)})", "\n".join(t for t in printed if t)))
+            if sheet_names:  # a tab name is read by the evaluator like any cell; its label must not look like a sheet's
+                blocks.append(("탭 이름", "\n".join(sheet_names.values())))
             for n in _sorted_parts(z, r"xl/comments\d+\.xml$"):
                 add("주석", n)
             for n in _sorted_parts(z, r"xl/drawings/drawing\d+\.xml$"):
