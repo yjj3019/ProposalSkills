@@ -71,7 +71,7 @@ Fixed
 - Fourth audit pass (the files the third pass had not read line by line). A token written against Korean text was not seen,
   because the patterns ended in a word boundary and Python counts Hangul as word characters:
   - `sensitive_scan.py` reported CLEAN for a key, token, password, connection string or address such as `키는 AKIA...입니다`
-    or `hong@naver.com으로`.
+    or `user@example.com으로`.
   - `mapping_check.py` and `plan_coverage.py` did not see `REQ-001을`, so a body that answered every requirement was reported as
     answering none. `deck_check.py --require-req-ids` did not see `R12를`.
   - `edit_preservation.py` passed an edit that changed `총3명` to `총5명`, or `SFR-001은` to `DAR-001은`.
