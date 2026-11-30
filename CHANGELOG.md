@@ -179,6 +179,9 @@ Fixed
   test asserts the refusal.
 
 Changed
+- Compatibility: an audit that passed before can now be INVALID. `requirements[].support` and `compliance` must be one of
+  the listed values (a remark may follow in brackets) and `fit` must be `GAP`, `PARTIAL` or `STRONG`; free text in these
+  cells is refused with a message that lists the allowed values. See `audit-schema.md`.
 - `trigger_eval_run.py`: a timed-out run of a should-trigger prompt is unmeasured, not a miss. The verdict is given only when the
   unmeasured runs cannot change it (two uses and a timeout pass; one use and two timeouts are NOT VERIFIED). `rate` is now the share
   of finished runs, and each row records `uses`. Reports written earlier are judged again from their counts by `--compare`.
