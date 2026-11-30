@@ -369,7 +369,15 @@ class DocumentToolExitCodeTests(Workspace):
                 mock.patch.object(tool, "to_pdf", side_effect=RuntimeError("converter stopped")):
             code, out = quiet(tool.main, [str(deck), "-o", str(out_dir)])
         self.assertEqual(code, 2, out)
-        self.assertIn("NOT INSPECTED", out)
+        self.assertIn("rendering failed", out)
+        import review_ledger
+        with common[0], common[1], mock.patch.object(tool, "environment", return_value={}), \
+                mock.patch.object(review_ledger, "slide_hashes", return_value=["a", "b"]), \
+                mock.patch.object(tool, "to_pdf", return_value=self.tmp / "deck.pdf"), \
+                mock.patch.object(tool, "to_pngs", return_value=[self.tmp / "page-1.png"]):
+            code, out = quiet(tool.main, [str(deck), "-o", str(out_dir)])
+        self.assertEqual(code, 2, out)
+        self.assertIn("2 slides but 1 rendered pages", out)
 
 
 class NothingAsProofTests(Workspace):

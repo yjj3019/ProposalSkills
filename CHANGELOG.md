@@ -166,14 +166,15 @@ Fixed
 - `verification_report.py` accepted a rendered or live pass whose tool was `none` and whose evidence was `["none"]` or
   `["없음"]`, and `task_contract.py` let a task enter Verified on `evidence_links` of `["없음"]`: both asked only for a
   nonempty string. A cell that as a whole says there is nothing, or that it will come later, is refused in both.
-- Sixteen exit codes had no test. A sample changed the failing code to 0 on the first and the last plain `return 1`,
-  `return 2` or `sys.exit` line of each shipped script outside the three gates (64 changes) and ran the root test files
-  that name the script: 48 changes failed a test, 16 did not, in `repo_records.py`, `package_plugin.py`,
-  `run_repo_tests.py`, `evidence_chain.py`, `score_completeness.py` (two), `build_audit_from_meta.py`, `eval_metrics.py`,
-  `retry_guard.py`, `handoff_lint.py`, `task_contract.py`, `check_numbers.py`, `deck_stage_gate.py`, `extract_rfp.py`,
-  `package_inspect.py` and `palette_from_image.py`. Most are the code for an input the tool cannot read or a file it
-  cannot write. `test_full_audit_findings_5.py` now fails on each of the sixteen; the scripts are unchanged. Lines such as
-  `return 1 if problems else 0` were not part of the sample.
+- Thirty-eight exit codes had no test. Every plain `return 1`, `return 2` or `sys.exit` line and every
+  `return 1 if problems else 0` line of the shipped scripts outside the three gates was changed to return 0, one at a
+  time (137 changes), and the test files that name the script were run: 99 changes failed a test and 38 did not.
+  Most are the code for an input the tool cannot read or a file it cannot write; six are verdicts: a failing test run in
+  `run_repo_tests.py`, problems in `handoff_lint.py`, NO-GO in `score_completeness.py`, a mismatch in
+  `mapping_check.py --json`, blockers in `package_inspect.py --json` and a broken log in `evidence_chain.py rerun`.
+  `test_full_audit_findings_5.py` now fails on each of the 38, checked by applying each change again; the scripts are
+  unchanged. The three gates are covered by `gate_mutation_probe.py`, which gained five mutations for the rules above.
+  Exit codes computed another way (`return code`, `sys.exit(main())`) were not part of the sample.
 - `test_rfx_rules.py` still put a cell divider in `fit` to check escaping; `bulk_matrix.py` refuses that value now, and the
   test asserts the refusal.
 
