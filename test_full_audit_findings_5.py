@@ -171,6 +171,207 @@ class SkillToolExitCodeTests(Workspace):
         self.assertNotIn('"palette"', out)
 
 
+class VerdictExitCodeTests(Workspace):
+    """The second sample changed every plain failing exit line and every `return 1 if problems else 0`. These are the lines
+    where no test failed: the tool printed its finding and nothing checked that it also ended with the failing code."""
+
+    def test_a_failing_test_run_exits_1(self):
+        class Fails(unittest.TestCase):
+            def test_fails(self):
+                self.fail("a failing test")
+
+        suite = unittest.defaultTestLoader.loadTestsFromTestCase(Fails)
+        with mock.patch.object(unittest.defaultTestLoader, "discover", return_value=suite):
+            code, out = quiet(run_repo_tests.main, ["--min-tests", "0", "--min-files", "0"])
+        self.assertEqual(code, 1, out)
+        self.assertIn("TEST-RUN: FAILED", out)
+
+    def test_a_handoff_note_with_problems_exits_1(self):
+        note = self.tmp / "handoff.md"
+        note.write_text("# Hand-off\n\nnothing else\n", encoding="utf-8")
+        code, out = quiet(skill_script("handoff_lint").main, [str(note), "--root", str(self.tmp)])
+        self.assertEqual(code, 1, out)
+        self.assertIn("HANDOFF-LINT: PROBLEMS", out)
+
+    def test_a_blocked_audit_scores_no_go_and_exits_1(self):
+        import json
+        fixture = REPO / "skills/create-best-proposal/fixtures/audit_ready_financial.json"
+        data = json.loads(fixture.read_text(encoding="utf-8"))
+        tool = skill_script("score_completeness")
+        ready = self.tmp / "ready.json"
+        ready.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        code, out = quiet(tool.main, ["score_completeness.py", str(ready)])
+        self.assertEqual(code, 0, out)
+        data["requirements"][0]["state"] = "pending"
+        blocked = self.tmp / "blocked.json"
+        blocked.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        code, out = quiet(tool.main, ["score_completeness.py", str(blocked)])
+        self.assertEqual(code, 1, out)
+        self.assertIn('"status": "NO-GO"', out)
+
+    def test_the_probe_exits_2_for_an_unknown_mutation_and_for_a_failed_baseline(self):
+        import gate_mutation_probe as probe
+        code, out = quiet(probe.main, ["--only", "no-such-mutation"])
+        self.assertEqual(code, 2, out)
+        self.assertIn("Unknown mutation", out)
+        with mock.patch.object(probe, "run_probe", return_value=([], "baseline tests fail before any mutation")):
+            code, out = quiet(probe.main, ["--only", probe.MUTATIONS[0].name])
+        self.assertEqual(code, 2, out)
+        self.assertIn("baseline tests fail", out)
+
+    def test_the_skill_audit_exits_2_when_the_repository_license_is_unknown(self):
+        import skill_audit
+        with mock.patch.object(skill_audit, "root_license_id", return_value=""):
+            code, out = quiet(skill_audit.main, [str(REPO / "skills")])
+        self.assertEqual(code, 2, out)
+        self.assertIn("license is unknown", out)
+        code, out = quiet(skill_audit.main, [str(self.tmp / "absent")])
+        self.assertEqual(code, 2, out)
+
+
+class DocumentToolExitCodeTests(Workspace):
+    """The same sample over the document tools: sixteen lines whose exit code no test read."""
+
+    def ledger(self, content):
+        path = self.tmp / "audit.json"
+        path.write_text(content, encoding="utf-8")
+        return path
+
+    def with_argv(self, tool, *args):
+        with mock.patch.object(sys, "argv", [tool.__name__ + ".py", *map(str, args)]):
+            return quiet(tool.main)
+
+    def test_a_numbers_ledger_that_is_not_an_array_exits_2(self):
+        doc = self.tmp / "deck.pptx"
+        doc.write_bytes(b"any file")
+        code, out = quiet(skill_script("check_numbers").main, [str(doc), "--audit", str(self.ledger('{"numbers": "x"}'))])
+        self.assertEqual(code, 2, out)
+        self.assertIn("배열이 아니다", out)
+        code, out = quiet(skill_script("cross_format_numbers").main,
+                          [str(doc), str(doc), "--audit", str(self.ledger('{"numbers": {"a": 1}}'))])
+        self.assertEqual(code, 2, out)
+        self.assertIn("must be an array", out)
+
+    def test_a_matrix_without_requirement_ids_exits_2(self):
+        matrix, doc = self.tmp / "matrix.md", self.tmp / "body.md"
+        matrix.write_text("| 요구사항 | 페이지 |\n|---|---|\n| 로그인 | 3 |\n", encoding="utf-8")
+        doc.write_text("본문 REQ-001\n", encoding="utf-8")
+        code, out = self.with_argv(skill_script("mapping_check"), matrix, "--doc", doc)
+        self.assertEqual(code, 2, out)
+        self.assertIn("REQ-ID를 찾지 못함", out)
+        code, out = quiet(skill_script("plan_coverage").main, [str(matrix), str(doc), str(doc)])
+        self.assertEqual(code, 2, out)
+        self.assertIn("No REQ-ID", out)
+
+    def test_a_mismatch_reported_as_json_still_exits_1(self):
+        matrix, doc = self.tmp / "matrix.md", self.tmp / "body.md"
+        matrix.write_text("| ID | 요구사항 | 페이지 |\n|---|---|---|\n| REQ-001 | 로그인 | 3 |\n| REQ-002 | 백업 | 4 |\n",
+                          encoding="utf-8")
+        doc.write_text("본문 REQ-001\n", encoding="utf-8")
+        tool = skill_script("mapping_check")
+        code, out = self.with_argv(tool, matrix, "--doc", doc, "--json")
+        self.assertEqual(code, 1, out)
+        self.assertIn("REQ-002", out)
+        doc.write_text("본문 REQ-001 REQ-002\n", encoding="utf-8")
+        code, out = self.with_argv(tool, matrix, "--doc", doc, "--json")
+        self.assertEqual(code, 0, out)
+
+    def test_package_blockers_reported_as_json_still_exit_1(self):
+        tool = skill_script("package_inspect")
+        package = self.tmp / "deck.pptx"
+        package.write_bytes(b"read by the patched run")
+        with mock.patch.object(tool, "run", return_value=["숨김 슬라이드 1장"]), \
+                mock.patch.object(tool, "blocking", return_value=["숨김 슬라이드 1장"]):
+            code, out = self.with_argv(tool, package, "--json")
+        self.assertEqual(code, 1, out)
+        self.assertIn('"blocking"', out)
+        with mock.patch.object(tool, "run", return_value=["정보 1건"]), mock.patch.object(tool, "blocking", return_value=[]):
+            code, out = self.with_argv(tool, package, "--json")
+        self.assertEqual(code, 0, out)
+
+    def test_a_deck_that_cannot_be_opened_exits_2(self):
+        deck_check = skill_script("deck_check")
+        code, out = quiet(deck_check.main, [str(self.tmp / "absent.pptx")])
+        self.assertEqual(code, 2, out)
+        broken = self.tmp / "broken.pptx"
+        broken.write_bytes(b"not a package")
+        code, out = quiet(deck_check.main, [str(broken)])
+        self.assertEqual(code, 2, out)
+        self.assertIn("검사 불가", out)
+
+    def test_a_deck_the_loader_refuses_exits_2(self):
+        try:
+            from pptx import Presentation
+        except ImportError:
+            self.skipTest("python-pptx is not installed")
+        deck_check = skill_script("deck_check")
+        deck = self.tmp / "deck.pptx"
+        Presentation().save(str(deck))
+        with mock.patch.object(deck_check.quality_gate, "load_check", return_value="관계 파일이 가리키는 부분이 없다"):
+            code, out = quiet(deck_check.main, [str(deck)])
+        self.assertEqual(code, 2, out)
+        self.assertIn("관계 파일", out)
+
+    def test_a_template_python_pptx_cannot_open_exits_2(self):
+        build_deck = skill_script("build_deck")
+        spec = self.tmp / "slides.json"
+        spec.write_text('{"meta": {"title": "t"}, "slides": []}', encoding="utf-8")
+        refusal = type("PackageNotFoundError", (Exception,), {})
+        with mock.patch.object(build_deck, "DeckBuilder", side_effect=refusal("Package not found")):
+            code, out = quiet(build_deck.main, [str(spec), "-o", str(self.tmp / "out.pptx")])
+        self.assertEqual(code, 2, out)
+        self.assertIn("python-pptx", out)
+        self.assertFalse((self.tmp / "out.pptx").exists())
+
+    def test_a_contact_sheet_without_pillow_exits_2(self):
+        tool = skill_script("contact_sheet")
+        pages = self.tmp / "pages"
+        pages.mkdir()
+        (pages / "page-01.png").write_bytes(b"png")
+        with mock.patch.object(tool, "build_sheets", side_effect=ImportError("No module named PIL")):
+            code, out = quiet(tool.main, [str(pages), "-o", str(self.tmp / "sheet.png")])
+        self.assertEqual(code, 2, out)
+        self.assertIn("Pillow is required", out)
+
+    def test_tidy_audit_without_python_pptx_exits_2(self):
+        tool = skill_script("tidy_audit")
+        deck = self.tmp / "deck.pptx"
+        deck.write_bytes(b"x")
+        with mock.patch.dict(sys.modules, {"pptx.exc": None}):
+            code, out = quiet(tool.main, [str(deck)])
+        self.assertEqual(code, 2, out)
+        self.assertIn("python-pptx is required", out)
+
+    def test_setting_a_slide_the_ledger_does_not_have_exits_2(self):
+        ledger = self.tmp / "ledger.json"
+        ledger.write_text('{"deck": "deck.pptx", "slides": [{"slide": 1}]}', encoding="utf-8")
+        code, out = quiet(skill_script("review_ledger").main, ["set", str(ledger), "--slide", "5", "--viewed", "full"])
+        self.assertEqual(code, 2, out)
+        self.assertIn("no slide 5", out)
+
+    def test_render_delta_reports_not_inspected_with_exit_2(self):
+        tool = skill_script("render_delta")
+        deck, out_dir = self.tmp / "deck.pptx", self.tmp / "render"
+        deck.write_bytes(b"deck")
+        out_dir.mkdir()
+        state = out_dir / "render_state.json"
+        common = (mock.patch.object(tool, "find_soffice", return_value="soffice"),
+                  mock.patch.object(tool, "claim_output", return_value=None))
+        for content, message in (("{not json", "cannot read render state"), ('["a list"]', "invalid render state")):
+            with self.subTest(state=content), common[0], common[1]:
+                state.write_text(content, encoding="utf-8")
+                code, out = quiet(tool.main, [str(deck), "-o", str(out_dir)])
+                self.assertEqual(code, 2, out)
+                self.assertIn(message, out)
+                self.assertEqual(state.read_text(encoding="utf-8"), content)
+        state.unlink()
+        with common[0], common[1], mock.patch.object(tool, "environment", return_value={}), \
+                mock.patch.object(tool, "to_pdf", side_effect=RuntimeError("converter stopped")):
+            code, out = quiet(tool.main, [str(deck), "-o", str(out_dir)])
+        self.assertEqual(code, 2, out)
+        self.assertIn("NOT INSPECTED", out)
+
+
 class NothingAsProofTests(Workspace):
     """`none` and `없음` are nonempty strings. A rendered pass with tool "none" and evidence ["none"] was a valid report,
     and a task entered Verified on evidence_links of ["없음"]."""
