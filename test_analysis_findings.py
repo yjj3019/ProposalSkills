@@ -401,9 +401,15 @@ class GitTimeoutTests(unittest.TestCase):
 
     def test_the_probe_stops_instead_of_copying_every_file(self):
         import gate_mutation_probe
-        with mock.patch.object(gate_mutation_probe.subprocess, "run", side_effect=subprocess.TimeoutExpired("git", 1)), \
-                self.assertRaises(SystemExit):
-            gate_mutation_probe.tracked_files(REPO)
+        # A folder of its own with a .git entry: the test must not depend on being run from a checkout
+        # (revert_proof.py runs it in an extracted copy that has no .git).
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, ".git").mkdir()
+            Path(tmp, "a.txt").write_text("x", encoding="utf-8")
+            with mock.patch.object(gate_mutation_probe.subprocess, "run",
+                                   side_effect=subprocess.TimeoutExpired("git", 1)), \
+                    self.assertRaises(SystemExit):
+                gate_mutation_probe.tracked_files(Path(tmp))
 
 
 if __name__ == "__main__":
