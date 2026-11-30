@@ -166,6 +166,10 @@ It cannot decide whether a name belongs to a real customer; that judgment relies
   never copy third-party text or code without its notice.
 - Hygiene tests (`test_license_hygiene.py`, `test_repo_hygiene.py`) read `git ls-files`, so a new file is invisible to them until
   it is added. Run the full suite after `git add -A`, before pushing (a new `Dockerfile` failed CI only that way).
+- The project supports Python 3.10 and a developer machine usually has a newer one, so a 3.11 or 3.12 call passes locally and
+  fails in CI. `test_python_floor.py` reads every tracked `.py` as 3.10 and refuses names on a denylist (`enterContext`,
+  `tomllib`, `StrEnum`, `batched`, a same-quote string inside an f-string, `except*`). It is a list, not a proof: when CI finds
+  another, add the name there.
 - Temporary folders are 8.3 short paths on Windows runners. Call `.resolve()` on a temp root before comparing it with a path
   the code resolves (see `references/harness-simulation-catalog.md` in `create-best-proposal`).
 - Do not pipe a gate through `| tail` when its exit code matters. When patching a file by script, anchor on text that occurs

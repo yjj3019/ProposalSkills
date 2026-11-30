@@ -5,6 +5,11 @@ official-directory publication (see `references/marketplace-management.md`).
 
 ## Unreleased
 
+Added
+- `test_python_floor.py` reads every tracked Python file as Python 3.10 and fails on a standard-library name added in 3.11 or
+  later, an `except*`, or a same-quote string inside an f-string. A 3.11-only `enterContext` had passed on the development
+  machine and failed three CI jobs.
+
 Fixed
 - `quality_gate.py` skipped the cell after every empty styled cell in an XLSX (Excel writes such a cell self-closing), and an
   empty shared string shifted every later index. Both are read now.
