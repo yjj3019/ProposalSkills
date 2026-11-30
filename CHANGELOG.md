@@ -174,7 +174,11 @@ Fixed
   `mapping_check.py --json`, blockers in `package_inspect.py --json` and a broken log in `evidence_chain.py rerun`.
   `test_full_audit_findings_5.py` now fails on each of the 38, checked by applying each change again; the scripts are
   unchanged. The three gates are covered by `gate_mutation_probe.py`, which gained five mutations for the rules above.
-  Exit codes computed another way (`return code`, `sys.exit(main())`) were not part of the sample.
+  A third sample covered the other shapes (an exit message, `return code`, `return EXIT[...]`, a status table) in the
+  scripts outside the three gates: 23 changes, 11 caught and 10 not; ten more tests now fail on each of them (install_skill
+  refusals, the visual-compare status table, `--control` on a host that reads no files, `gate_mutation_probe.py` exit and
+  timeout) and two that timed out in the sample are covered too. Not sampled: `sys.exit(main())` wrappers and exit
+  statuses that arrive from a subprocess.
 - `test_rfx_rules.py` still put a cell divider in `fit` to check escaping; `bulk_matrix.py` refuses that value now, and the
   test asserts the refusal.
 
@@ -182,6 +186,12 @@ Changed
 - Compatibility: an audit that passed before can now be INVALID. `requirements[].support` and `compliance` must be one of
   the listed values (a remark may follow in brackets) and `fit` must be `GAP`, `PARTIAL` or `STRONG`; free text in these
   cells is refused with a message that lists the allowed values. See `audit-schema.md`.
+- Compatibility (continued): an approved requirement whose support or compliance is `확인필요` now blocks the submission;
+  a count may differ from its parts by one step in the last written place, not by 0.5%; a single component must match exactly;
+  `regulatory_checks[].owner`, `.requirement` and `numbers[].source` may be left out but, when written, must name something
+  (`없음` blocks); `unified_gate.py` blocks a slide number (`slide:99`) that the supplied deck does not have. A remark that
+  reads as "not supported" is now named in the message. A gap of one step in a scaled money total with two or more
+  components still passes as rounding.
 - `trigger_eval_run.py`: a timed-out run of a should-trigger prompt is unmeasured, not a miss. The verdict is given only when the
   unmeasured runs cannot change it (two uses and a timeout pass; one use and two timeouts are NOT VERIFIED). `rate` is now the share
   of finished runs, and each row records `uses`. Reports written earlier are judged again from their counts by `--compare`.

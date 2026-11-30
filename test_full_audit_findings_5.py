@@ -503,5 +503,92 @@ class SlideReferenceTests(unittest.TestCase):
                     self.assertEqual(self.gate.check_slide_refs(data, path), [])
 
 
+class InstallerRefusalTests(Workspace):
+    """Every refusal in install_skill must stop with a message, not with exit status 0 (SystemExit(0) is success)."""
+
+    NAME = "create-winning-proposal"
+
+    def refusal(self, function, *args, **kwargs):
+        import install_skill  # noqa: F401  (imported here so the module-level path setup above has run)
+        with self.assertRaises(SystemExit) as caught:
+            function(*args, **kwargs)
+        self.assertIsInstance(caught.exception.code, str, "a refusal must carry its message, exit status 0 is success")
+        return caught.exception.code
+
+    def as_symlink(self, path):
+        """Make Path.is_symlink() true for one path: creating real links needs a privilege some accounts lack."""
+        real = Path.is_symlink
+        return mock.patch.object(Path, "is_symlink", lambda p: p == path or real(p))
+
+    def test_a_destination_that_is_a_file_is_refused(self):
+        import install_skill
+        blocker = self.tmp / "file"
+        blocker.write_text("x", encoding="utf-8")
+        self.assertIn("not a directory", self.refusal(install_skill.install, blocker, self.NAME))
+
+    def test_a_skill_target_that_is_a_file_is_refused(self):
+        import install_skill
+        (self.tmp / self.NAME).write_text("x", encoding="utf-8")
+        self.assertIn("not a regular directory", self.refusal(install_skill.install, self.tmp, self.NAME))
+
+    def test_an_unknown_skill_name_is_refused(self):
+        import install_skill
+        self.assertIn("Unknown skill", self.refusal(install_skill.install, self.tmp, "no-such-skill"))
+
+    def test_a_missing_destination_setting_is_refused(self):
+        import os
+        import install_skill
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertIn("--dest", self.refusal(install_skill.destination_root, None))
+
+    def test_source_metadata_that_is_invalid_is_refused_before_anything_is_installed(self):
+        import install_skill
+        with mock.patch.object(install_skill, "skill_schema_problems", return_value=["bad field"]):
+            message = self.refusal(install_skill.install_all, self.tmp, [self.NAME], False)
+        self.assertIn("Invalid source metadata", message)
+        self.assertEqual(list(self.tmp.iterdir()), [])
+
+    def test_an_install_without_its_skill_file_is_refused(self):
+        import install_skill
+        with mock.patch.object(install_skill, "skill_release", return_value=([], [])):
+            message = self.refusal(install_skill.install, self.tmp, self.NAME)
+        self.assertIn("verification failed", message)
+
+    def test_an_update_path_that_is_a_symlink_is_refused(self):
+        import install_skill
+        target = install_skill.install(self.tmp, self.NAME)
+        with self.as_symlink(target / "SKILL.md"):
+            self.assertIn("symlink", self.refusal(install_skill.install, self.tmp, self.NAME, True))
+
+    def test_a_backup_path_that_is_a_symlink_is_refused(self):
+        import install_skill
+        target = install_skill.install(self.tmp, self.NAME)
+        skill_file = target / "SKILL.md"
+        skill_file.write_text(skill_file.read_text(encoding="utf-8") + "\nlocal edit\n", encoding="utf-8")
+        backup = skill_file.with_name(skill_file.name + install_skill.BACKUP_SUFFIX)
+        with self.as_symlink(backup):
+            self.assertIn("Backup path is a symlink", self.refusal(install_skill.install, self.tmp, self.NAME, True))
+        self.assertFalse(backup.exists())
+
+
+class ExitStatusTableTests(Workspace):
+    def test_each_visual_comparison_status_has_its_own_exit_status(self):
+        visual = skill_script("visual_compare")
+        expected = {"SAME": 0, "DIFFERENT": 1, "ERROR": 2, "NOT-RUN": 2, "INCOMPARABLE": 3}
+        for status, code in expected.items():
+            with self.subTest(status=status), \
+                    mock.patch.object(visual, "compare", return_value={"status": status}), \
+                    mock.patch.object(sys, "argv", ["visual_compare.py", "compare", "a.png", "b.png",
+                                                    "--output", str(self.tmp), "--max-changed-ratio", "0.1"]):
+                self.assertEqual(quiet(visual.main)[0], code)
+
+    def test_a_control_run_on_a_host_without_file_reading_is_not_verified(self):
+        import trigger_eval_run
+        code, out = quiet(trigger_eval_run.main, ["--host", "claude", "--control", "neutral-descriptions"])
+        self.assertEqual(code, trigger_eval_run.EXIT["NOT VERIFIED"], out)
+        self.assertEqual(trigger_eval_run.EXIT["NOT VERIFIED"], 2)
+        self.assertIn("NOT VERIFIED", out)
+
+
 if __name__ == "__main__":
     unittest.main()

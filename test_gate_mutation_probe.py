@@ -166,5 +166,32 @@ class RunnerOnToyProjectTests(unittest.TestCase):
         self.assertEqual(results[0].outcome, "error")
 
 
+class ExitPathTests(unittest.TestCase):
+    """The two places where a failure turns into a process exit status."""
+
+    def test_a_surviving_mutation_makes_main_exit_1(self):
+        from unittest import mock
+        survivor = [probe.Result("n", "survived", "w")]
+        with mock.patch.object(probe, "run_probe", return_value=(survivor, "")), \
+                mock.patch.object(probe, "render", return_value=""):
+            self.assertEqual(probe.main(["--skip-baseline"]), 1)
+        killed = [probe.Result("n", "killed", "w")]
+        with mock.patch.object(probe, "run_probe", return_value=(killed, "")), \
+                mock.patch.object(probe, "render", return_value=""):
+            self.assertEqual(probe.main(["--skip-baseline"]), 0)
+
+    def test_a_git_listing_that_times_out_stops_the_probe_with_a_message(self):
+        import subprocess
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / ".git").mkdir()
+            with mock.patch.object(probe.subprocess, "run",
+                                   side_effect=subprocess.TimeoutExpired("git", 120)):
+                with self.assertRaises(SystemExit) as caught:
+                    probe.tracked_files(Path(tmp))
+        self.assertIsInstance(caught.exception.code, str)
+        self.assertIn("did not finish", caught.exception.code)
+
+
 if __name__ == "__main__":
     unittest.main()
