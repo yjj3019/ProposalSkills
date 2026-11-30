@@ -173,7 +173,7 @@ Fixed
   `run_repo_tests.py`, problems in `handoff_lint.py`, NO-GO in `score_completeness.py`, a mismatch in
   `mapping_check.py --json`, blockers in `package_inspect.py --json` and a broken log in `evidence_chain.py rerun`.
   `test_full_audit_findings_5.py` now fails on each of the 38, checked by applying each change again; the scripts are
-  unchanged. The three gates are covered by `gate_mutation_probe.py`, which gained five mutations for the rules above.
+  unchanged. The three gates are covered by `gate_mutation_probe.py`, which gained twelve mutations for the rules above.
   A third sample covered the other shapes (an exit message, `return code`, `return EXIT[...]`, a status table) in the
   scripts outside the three gates: 23 changes, 11 caught and 10 not; ten more tests now fail on each of them (install_skill
   refusals, the visual-compare status table, `--control` on a host that reads no files, `gate_mutation_probe.py` exit and
@@ -189,7 +189,7 @@ Changed
 - Compatibility (continued): an approved requirement whose support or compliance is `확인필요` now blocks the submission;
   a count may differ from its parts by one step in the last written place, not by 0.5%; a single component must match exactly;
   `regulatory_checks[].owner`, `.requirement` and `numbers[].source` may be left out but, when written, must name something
-  (`없음` blocks); `unified_gate.py` blocks a slide number (`slide:99`) that the supplied deck does not have. A remark that
+  (`없음`, an empty string, `null`, `[]` and `false` block; no tool in this repository writes them); `unified_gate.py` blocks a slide number (`slide:99`) that the supplied deck does not have. A remark that
   reads as "not supported" is now named in the message. A gap of one step in a scaled money total with two or more
   components still passes as rounding.
 - `trigger_eval_run.py`: a timed-out run of a should-trigger prompt is unmeasured, not a miss. The verdict is given only when the
