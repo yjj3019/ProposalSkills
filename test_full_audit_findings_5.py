@@ -459,7 +459,9 @@ class SlideReferenceTests(unittest.TestCase):
 
     def deck(self, slides: int) -> Path:
         import zipfile
-        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "proposal.pptx"
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)  # enterContext needs Python 3.11; the floor is 3.10
+        path = Path(folder.name) / "proposal.pptx"
         with zipfile.ZipFile(path, "w") as archive:
             for number in range(1, slides + 1):
                 archive.writestr(f"ppt/slides/slide{number}.xml", "<p/>")
