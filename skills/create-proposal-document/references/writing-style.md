@@ -16,7 +16,8 @@ and score accurately: write verifiable sentences rather than decorative prose.
 
 The following **Korean examples are prohibited unless objective evidence and scope appear on the same page**:
 
-> 최고, 완벽, 혁신적, 획기적, 100%, 무중단, 완전 자동화, 위험 제로, 유일한, 업계 1위
+> 최고, 완벽, 혁신적, 획기적, 100%, 무중단, 완전 자동화, 위험 제로, 유일한, 업계 1위,
+> 최첨단, 압도적, 탁월한, 독보적, 최상위, 차원이 다른
 
 Exception: buyer source wording (RFP/evaluation table) may be quoted verbatim with attribution.
 Do not repeat such quotations as the proposer's factual claims.
@@ -28,6 +29,11 @@ Do not repeat such quotations as the proposer's factual claims.
 > next-generation, 100%, zero downtime, zero risk, fully automated, fully compliant,
 > complete/total coverage, seamless, effortless, guaranteed, bulletproof,
 > future-proof, unlimited, instant, significant savings
+
+`quality_gate.py` searches the Korean list as written and this English list with three differences: it looks for
+`leading provider`, `leading solution` and `market-leading` instead of the bare word `leading`, it adds `guarantee`,
+`guarantees` and `guaranteeing`, and it does not search `only`, `instant` or `complete/total coverage`, which are too
+common in plain sentences. A person checks those four.
 
 Replacement principle (same as Korean): precise capability + boundary + evidence + expected benefit.
 Preserved mixed-language examples:

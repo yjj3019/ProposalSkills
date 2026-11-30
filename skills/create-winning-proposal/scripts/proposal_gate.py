@@ -139,8 +139,23 @@ _PLACEHOLDER_RE = re.compile(
     re.IGNORECASE)
 
 
+# A cell that says, as a whole, that there is nothing or that it will come later. '없음', 'none', '자료 없음' and
+# '확인 예정' filled evidence_refs and counted as evidence. Only the whole cell is matched: '장애 없음 확인서 2026-05'
+# names a document and stays.
+_NOTHING_RE = re.compile(
+    r"(?:no|none|null|nil|unknown|pending|tbd|tba|todo|n/?\.?a\.?"
+    r"|not\s+(?:available|applicable|yet|provided|determined|confirmed|run|checked)"
+    r"|to\s+be\s+(?:provided|determined|confirmed|added|supplied)"
+    r"|(?:자료|증빙|근거|증적|해당|첨부|문서|파일|내용|사유|도구|담당자?|검토자?|승인자?)?\s*"
+    r"(?:없\s*음|없다|없습니다|미확보|미제출|미첨부|미비|미상|미정|모름)"
+    r"|(?:확인|제출|첨부|보완|확보|작성|추가|검토|승인|협의|발급|실행)?\s*(?:예정|대기|진행\s*중|중))",
+    re.IGNORECASE)
+
+
 def _is_placeholder(value: object) -> bool:
     if not isinstance(value, str) or not value.strip():
+        return True
+    if _NOTHING_RE.fullmatch(value.strip().strip("()[]<>.-·:;!~ \t")):
         return True
     return _PLACEHOLDER_RE.search(value) is not None
 
@@ -285,6 +300,18 @@ def validate_schema(data: object) -> list[str]:
                 failures.append(f"{obj_name}.{key} must be a boolean (got {obj[key]!r})")
     failures += validate_context(data.get("context"))
     for i, req in enumerate(data.get("requirements", []) if isinstance(data.get("requirements"), list) else []):
+        # An unknown fit ('공백', 'G', a number) was not GAP, so the approved-but-not-met check never ran for it.
+        if isinstance(req, dict) and req.get("fit") not in (None, "") \
+                and not (isinstance(req["fit"], str) and req["fit"].strip().upper() in FIT_VALUES):
+            failures.append(f"requirement {req.get('id', i)} has unsupported fit: {req['fit']!r} "
+                            f"(allowed: {', '.join(sorted(FIT_VALUES))})")
+        # A support cell the gate cannot read ('불가능', '지원 안 함') is not one of its words for "no", so it passed as met.
+        if isinstance(req, dict) and read_support(req.get("support")) is None:
+            failures.append(f"requirement {req.get('id', i)} has unreadable support: {req['support']!r} "
+                            f"(write one of: {', '.join(SUPPORT_CODES)}; a remark may follow in brackets)")
+        if isinstance(req, dict) and read_compliance(req.get("compliance")) is None:
+            failures.append(f"requirement {req.get('id', i)} has unreadable compliance: {req['compliance']!r} "
+                            f"(allowed: {', '.join(COMPLIANCE_VALUES)})")
         if not isinstance(req, dict) or "strength" not in req:
             continue
         rid = req.get("id", i)
@@ -380,11 +407,63 @@ def _is_finite(value: object) -> bool:
         return False
 
 
-def _tolerance_for(item: dict, value: float, tol: float) -> float:
-    """Choose tolerance by item type: absolute for currency, relative otherwise."""
-    if str(item.get("unit", "")).strip() in CURRENCY_UNITS:
+# Money written in a larger unit (천원, 백만원, 억원) or with another spelling of the currency (won, ￦). These were not in
+# CURRENCY_UNITS, so a total in 백만원 got the relative tolerance: 3,700 against components of 3,690 passed, a gap of
+# ten million won.
+_MONEY_WORDS = {"WON", "KRW", "USD", "EUR", "JPY", "₩", "￦", "$", "€", "¥", "원", "달러", "엔", "유로", "불"}
+_SCALED_MONEY = re.compile(r"(?:^|[\s(/])(?:US\s?)?(천|만|십만|백만|천만|억|십억|백억|천억|조)\s?(?:원|달러|엔|유로|불|KRW|USD|WON)\)?$",
+                           re.IGNORECASE)
+_BASE_MONEY = re.compile(r"(?:^|[\s(/])(?:원|달러|엔|유로)\)?$")
+_CODE = r"(?:KRW|USD|EUR|JPY|WON|[$€¥₩￦])"
+_ENGLISH_SCALE = r"(?:thousand|million|billion|trillion|mn|bn|k|m|b)"
+_ENGLISH_SCALED_MONEY = re.compile(rf"(?:{_CODE}\s*{_ENGLISH_SCALE}|{_ENGLISH_SCALE}\s*{_CODE})", re.IGNORECASE)
+_RATE_SUFFIX = re.compile(r"\s*/\s*(?:월|년|연|일|식|인|명|건|회|month|year|mo|yr)$", re.IGNORECASE)
+
+
+def money_unit(unit: object) -> str:
+    """'base' for a currency unit, 'scaled' for money counted in thousands or more, '' for anything else."""
+    text = str(unit if isinstance(unit, str) else "").strip()
+    text = re.split("[(（[]", text, maxsplit=1)[0].strip() or text  # a remark after the unit: 백만원(VAT 별도)
+    text = _RATE_SUFFIX.sub("", text)  # a rate is still money: 천원/월, 백만원/년
+    if text in CURRENCY_UNITS or text.upper() in _MONEY_WORDS:
+        return "base"
+    if _SCALED_MONEY.search(text) or _ENGLISH_SCALED_MONEY.fullmatch(text):
+        return "scaled"
+    return "base" if _BASE_MONEY.search(text) else ""
+
+
+def _last_place(values) -> float:
+    """One step of the finest decimal place the values are written in, at most 1."""
+    from decimal import Decimal
+    places = 0
+    for value in values:
+        exponent = Decimal(str(value)).normalize().as_tuple().exponent
+        if isinstance(exponent, int) and exponent < 0:
+            places = max(places, min(-exponent, 9))
+    return 10.0 ** -places
+
+
+def _tolerance_for(item: dict, value: float, tol: float, parts: tuple = (), explicit: bool = False) -> float:
+    """Choose tolerance by item type: absolute for money, relative otherwise.
+
+    Money in its base unit may differ by one unit. Money in a larger unit may differ by one step of the last place written
+    (1 for whole 백만원, 0.1 for 11.9억원): that is rounding, and anything larger is a wrong sum.
+    """
+    kind = money_unit(item.get("unit"))
+    if kind == "base":
         return CURRENCY_ABS_TOLERANCE
-    return max(tol * max(abs(value), 1), 1e-9)
+    if kind == "scaled":
+        if len(parts) < 2:
+            return 1e-9  # one component and its total are the same figure; rounding cannot make them differ
+        return _last_place((value, *parts)) * (1 + 1e-9)  # the step itself is allowed; float noise must not decide
+    relative = max(tol * max(abs(value), 1), 1e-9)
+    if explicit:
+        return relative  # the author chose this tolerance for this entry
+    # The default 0.5% of 10,000 명 is 50 persons: a wrong count, not rounding. Without a tolerance of its own an entry
+    # may differ by one step of the last place written, as scaled money does.
+    if len(parts) < 2:
+        return min(relative, 1e-9)
+    return min(relative, _last_place((value, *parts)) * (1 + 1e-9))
 
 
 def _to_hours(item: dict) -> float | None:
@@ -425,6 +504,8 @@ def check_numbers(entries: object) -> list[str]:
             failures.append(f"number {nid} lacks a unit")
         if _is_placeholder(item.get("label")):
             failures.append(f"number {nid} lacks a label")
+        if "source" in item and _is_placeholder(item["source"]):
+            failures.append(f"number {nid} has a source that names nothing: {item['source']!r}")
         if "match_label" in item and not isinstance(item["match_label"], bool):
             failures.append(f"number {nid} match_label must be a boolean")
     for nid, item in by_id.items():
@@ -458,7 +539,9 @@ def check_numbers(entries: object) -> list[str]:
                 continue
             try:
                 total = sum(by_id[p]["value"] for p in parts)
-                delta, allowed = abs(total - item["value"]), _tolerance_for(item, item["value"], tol)
+                delta = abs(total - item["value"])
+                allowed = _tolerance_for(item, item["value"], tol, tuple(by_id[p]["value"] for p in parts),
+                                         explicit="tolerance" in item)
             except OverflowError:
                 failures.append(f"number {nid} sum or tolerance exceeds the supported finite range")
                 continue
@@ -864,18 +947,122 @@ def _as_str_list(value: object) -> list[str]:
     return []
 
 
-UNSUPPORTED_CODES = {"X", "미지원", "NO", "N", "불가", "미수용", "부적합"}
+UNSUPPORTED_CODES = {"X", "미지원", "NO", "N", "불가", "미수용", "부적합", "지원불가", "수용불가", "UNSUPPORTED"}
+NOT_APPLICABLE_CODES = ("N/A", "NA", "해당없음", "해당 없음")
+# Every cross a person types for "no". bulk_matrix.py read the multiplication sign as X while this gate did not, so a row the
+# matrix counted as unsupported was accepted here as approved.
+CROSS_MARKS = "✗✘✕✖×❌Ｘ"
+FIT_VALUES = frozenset({"STRONG", "PARTIAL", "GAP"})
+# What a support cell may say besides "no". The whole cell, up to a bracketed remark, has to be one of these: a cell is not
+# read as supported because the word 지원 occurs in it ('미 지원', '지원 안 함'). bulk_matrix.py keeps the same aliases and
+# a test compares the two lists in both directions.
+SUPPORT_READINGS = {
+    "O": ("O", "○", "Y", "YES", "지원", "수용", "FULL", "준수", "O 수용"),
+    "부분": ("부분", "PARTIAL", "P", "◐", "△", "부분지원", "부분수용", "부분준수", "△ 부분"),
+    "조건부": ("조건부", "CONDITIONAL", "C", "조건부준수", "△ 조건부"),
+    "N/A": ("N/A", "NA", "해당없음", "해당 없음", "-"),
+    "확인필요": ("확인필요", "TBD", "?", "검토"),
+}
+SUPPORT_CODES = ("O", "부분", "조건부", "X", "N/A", "확인필요")
+_SUPPORT_BY_ALIAS = {alias: code for code, aliases in SUPPORT_READINGS.items() for alias in aliases}
+# requirements-and-evidence.md names the same state `compliance` in the requirement ledger. The gate did not read the field,
+# so `compliance: non-compliant` on an approved requirement passed.
+COMPLIANCE_VALUES = {"compliant": "O", "partially-compliant": "부분", "non-compliant": "X",
+                     "not-applicable": "N/A", "needs-confirmation": "확인필요"}
+
+
+def read_compliance(value: object) -> str | None:
+    """The support code a `compliance` value stands for: '' when absent, None when it is not one of the five words."""
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        return None
+    text = "-".join(value.strip().lower().replace("_", " ").split())
+    return COMPLIANCE_VALUES.get(text) if text else ""
 
 
 def is_unsupported(value: object) -> bool:
-    """Determine whether support notation means unsupported. Treat 'X', 'X 미수용', '미수용', and '✗' as aliases so notation cannot bypass approval consistency checks. 'N/A' (not applicable) is not unsupported."""
+    """Determine whether support notation means unsupported.
+
+    'X', 'X 미수용', '미수용', '✗', '×', 'X(대안 제시)', 'X.' and '지원불가' are one state, so notation cannot bypass the
+    approval consistency check. Not applicable is not unsupported, with or without a reason after it ('N/A (사유)').
+    """
     if not isinstance(value, str):
         return False
-    text = value.strip().upper().replace("✗", "X").replace("Ｘ", "X")
-    if not text or text in {"N/A", "NA", "해당없음", "해당 없음"}:
+    text = value.strip().upper()
+    for mark in CROSS_MARKS:
+        text = text.replace(mark, "X")
+    text = re.sub(r"\s*/\s*", "/", text)
+    if not text:
         return False
-    tokens = {t.strip(" ()[]·-") for t in re.split(r"[\s/,]+", text)}
-    return bool({t for t in tokens if t} & {c.upper() for c in UNSUPPORTED_CODES})
+    for code in NOT_APPLICABLE_CODES:
+        if text.startswith(code) and not text[len(code):len(code) + 1].isalnum():
+            return False
+    if text.startswith("NOT SUPPORTED"):
+        return True
+    # A bracket ends a code ('X(대안 제시)'); a full stop or colon only at the end of one, so 'X.509 지원' stays a product name.
+    # The letters and cross marks are codes only before the bracket: in a remark they are text ('O (별첨 No. 3)',
+    # 'O (10G × 2식)', 'O (Type X 장비)'), and reading them as "no" blocked a supported requirement. A Korean word for no
+    # counts in the remark too ('O (일부 미지원)').
+    head_words, remark_words = _no_words(text)
+    return bool(head_words or remark_words)
+
+
+def _no_words(text: str) -> tuple[set[str], set[str]]:
+    """The words of 'no' found in the head of a normalised support cell and in its bracketed remark."""
+    head, _, remark = re.sub(r"[\[（]", "(", text).partition("(")
+    codes = {c.upper() for c in UNSUPPORTED_CODES}
+
+    def words(part: str) -> set[str]:
+        return {t.strip(" ·-.:;") for t in re.split(r"[\s/,()\[\]（）]+", part)} - {""}
+
+    return words(head) & codes, words(remark) & {c for c in codes if not c.isascii()}
+
+
+def _unsupported_cause(value: object) -> str:
+    """Name the word in a bracketed remark that made the cell read as 'no', so the author can act on the message.
+
+    A remark such as '(미지원 기능 없음)' has the same shape as '(미지원 보완책 없음)', the second of which is a real no, so the
+    reading stays closed and the message says how to write it instead.
+    """
+    if not isinstance(value, str):
+        return ""
+    text = value.strip().upper()
+    for mark in CROSS_MARKS:
+        text = text.replace(mark, "X")
+    head_words, remark_words = _no_words(re.sub(r"\s*/\s*", "/", text))
+    if head_words or not remark_words:
+        return ""
+    return (f" — the remark contains {', '.join(sorted(remark_words))}, which reads as not supported; "
+            "write the code alone (O) and move the remark to a field that is not read as support")
+
+
+def read_support(value: object) -> str | None:
+    """The state a support cell records: '' when absent, one of SUPPORT_CODES, or None when it cannot be read.
+
+    "No" is read wherever a listed word for it stands in the cell and wins over anything else ('O (일부 미지원)' is X).
+    Every other state needs the whole cell, up to a bracketed remark, to be a listed code. A cell outside both lists
+    ('불가능', '미 지원', '지원 안 함', a number, a list) is not a blank and not a yes: the gate refuses it.
+    """
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        return None
+    text = value.strip().upper()
+    if not text:
+        return ""
+    if is_unsupported(value):
+        return "X"
+    for mark in CROSS_MARKS:
+        text = text.replace(mark, "X")
+    text = re.sub(r"\s*/\s*", "/", text)
+    for code in NOT_APPLICABLE_CODES:
+        if text.startswith(code) and not text[len(code):len(code) + 1].isalnum():
+            return "N/A"
+    head = " ".join(re.split(r"[(\[（]", text, maxsplit=1)[0].split())
+    if head not in _SUPPORT_BY_ALIAS:
+        head = head.rstrip(" .:;·")
+    return _SUPPORT_BY_ALIAS.get(head)
 
 
 def readiness(data: dict, failures: list[str]) -> tuple[str, int]:
@@ -942,12 +1129,21 @@ def _check_requirements(data: dict) -> list[str]:
             # Review status (approved) and compliance (support/fit) are separate axes. Confirming unsupported
             # status must not become confirmation that a mandatory requirement is satisfied.
             fit = str(item.get("fit", "")).strip().upper()
-            if (is_unsupported(item.get("support")) or fit == "GAP") \
+            if (is_unsupported(item.get("support")) or fit == "GAP"
+                    or read_compliance(item.get("compliance")) == "X") \
                     and not _exception_granted(item.get("exception")):
                 failures.append(
                     f"requirement {item.get('id', '?')} is approved but not met "
-                    f"(support={item.get('support', '')!r}, fit={item.get('fit', '')!r}); "
-                    "needs a buyer-granted exception with evidence")
+                    f"(support={item.get('support', '')!r}, fit={item.get('fit', '')!r}, "
+                    f"compliance={item.get('compliance', '')!r}); "
+                    "needs a buyer-granted exception with evidence" + _unsupported_cause(item.get("support")))
+            # "Needs confirmation" is the one state that says the answer is not known yet. A reviewer cannot approve a
+            # requirement whose own support cell says so, and no buyer exception clears it: the remedy is to confirm.
+            elif "확인필요" in (read_support(item.get("support")), read_compliance(item.get("compliance"))):
+                failures.append(
+                    f"requirement {item.get('id', '?')} is approved while its support is unconfirmed "
+                    f"(support={item.get('support', '')!r}, compliance={item.get('compliance', '')!r}) — "
+                    "확인을 마친 뒤 support/compliance를 확정 값으로 고친다")
             continue
         # A mandatory requirement leaves the count only with a reason and a named reviewer; "TBD" is neither.
         if item.get("state") == "not-applicable" and not _is_placeholder(item.get("rationale")) \
@@ -1239,6 +1435,11 @@ def _check_confirmations(data: dict) -> list[str]:
     # Financial submissions with the financial flag enabled require a regulatory-check ledger.
     reg_checks = data.get("regulatory_checks", [])
     for check in reg_checks:
+        # Optional, but a field that is present has to name something: "없음" as an owner is nobody, and as the requirement
+        # it leaves the check without a subject.
+        for key in ("owner", "requirement"):
+            if key in check and _is_placeholder(check[key]):
+                failures.append(f"regulatory check {check.get('id', '?')} has a {key} that names nothing: {check[key]!r}")
         status = check.get("status")
         if status in {"gap", "in-progress"}:
             failures.append(f"regulatory check {check.get('id', '?')} is {status}")

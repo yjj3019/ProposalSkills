@@ -146,15 +146,15 @@ class RequirementStrengthTests(unittest.TestCase):
         self.assertEqual(bm.to_audit_requirements([row])[0]["strength"], "conditional")
 
     def test_markdown_matrix_escapes_each_cell_and_preserves_rows(self):
-        for field in ("id", "section", "item", "text", "fit", "eval_weight", "win_theme_id",
+        for field in ("id", "section", "item", "text", "eval_weight", "win_theme_id",
                       "risk", "product", "note", "source_loc", "response_loc"):
             with self.subTest(field=field):
                 row = bm.normalize({"id": "R1", "text": "requirement", field: "left|right\nnext"}, 1)
                 markdown = bm.to_markdown([row], 8)
-                value = "LEFT" if field == "fit" else "left"
-                other = "RIGHT<br>NEXT" if field == "fit" else "right<br>next"
-                self.assertIn(value + "\\|" + other, markdown)
-                self.assertNotIn(value + "|", markdown)
+                self.assertIn("left" + "\\|" + "right<br>next", markdown)
+                self.assertNotIn("left" + "|", markdown)
+        with self.assertRaises(ValueError):  # fit is one of three words: a cell divider never reaches the table
+            bm.normalize({"id": "R1", "text": "requirement", "fit": "left|right\nnext"}, 1)
 
     def test_bulk_matrix_rejects_duplicate_ids_before_writing(self):
         with tempfile.TemporaryDirectory() as tmp:

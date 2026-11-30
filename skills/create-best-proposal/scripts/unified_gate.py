@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 
@@ -176,6 +177,45 @@ def bind_document(data: dict, doc: Path) -> list[str]:
                 f"(audit {declared[:12]}… vs {doc.name} {actual[:12]}…) — "
                 "검토 이후 파일이 바뀌었다. 재검사 후 audit을 갱신한다")
     return problems
+
+
+SLIDE_REF = re.compile(r"(?<![A-Za-z])slide[\s:_-]*(\d+)(?!\d)", re.IGNORECASE)
+OTHER_FILE = re.compile(r"[\w.-]+\.(?:pptx|ppt|pdf|docx|xlsx|hwpx?)", re.IGNORECASE)
+
+
+def check_slide_refs(data: dict, doc: Path) -> list[str]:
+    """A reference to a slide the supplied deck does not have: `slide:99` in a deck of 17 slides.
+
+    Only a reference to a position in this deck is read: one that names another file (`reference_case.pptx#slide-40`) is
+    that file's, and free text is not guessed at. Whether a cited file or certificate exists is beyond this check.
+    """
+    if doc.suffix.lower() != ".pptx":
+        return []
+    try:
+        with zipfile.ZipFile(doc) as archive:
+            count = sum(1 for name in archive.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", name))
+    except (OSError, zipfile.BadZipFile):
+        return []  # an unreadable deck is the document gates' finding
+    if not count:
+        return []
+    failures: list[str] = []
+    groups = [("requirement", item) for item in data.get("requirements") or [] if isinstance(item, dict)]
+    groups += [("claim", item) for item in data.get("claims") or [] if isinstance(item, dict)]
+    for kind, item in groups:
+        for field in ("response_refs", "evidence_refs"):
+            values = item.get(field)
+            for ref in [values] if isinstance(values, str) else values if isinstance(values, list) else []:
+                if not isinstance(ref, str):
+                    continue
+                named = OTHER_FILE.findall(ref)
+                if any(name.lower() != doc.name.lower() for name in named):
+                    continue
+                for match in SLIDE_REF.finditer(ref):
+                    number = int(match.group(1))
+                    if not 1 <= number <= count:
+                        failures.append(f"{kind} {item.get('id', '?')} {field} cites slide {number} but {doc.name} has "
+                                        f"{count} slides — 응답·근거 위치를 실제 슬라이드로 고친다")
+    return failures
 
 
 def classify(decision: str, failures: list[str]) -> tuple[str, int]:
@@ -390,6 +430,7 @@ def main(argv: list[str] | None = None) -> int:
         except OSError:
             print("INVALID: 검사 중 문서를 읽을 수 없다", file=sys.stderr)
             return 2
+        doc_failures.extend(check_slide_refs(data, args.doc))
         if audit_mode == "submission" and args.doc.suffix.lower() == ".pptx":
             code, out = run_deck_check(args.doc)
             print("=== deck_check ===")

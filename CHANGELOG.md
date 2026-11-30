@@ -106,8 +106,92 @@ Fixed
 - `handoff_lint.py` reads a path written as `code` in the file table. `gate_mutation_probe.py` no longer fails on a scratch
   folder it cannot delete after a timeout.
   Regression tests: `test_full_audit_findings_4.py`. Decisions D10 and D11 record the two rules.
+- `proposal_gate.py` accepted an approved requirement whose `support` said "no" in a spelling it did not know: the
+  multiplication sign and the cross marks (`×`, `✕`, `✖`, `❌`), a code with a bracket or a closing full stop or colon
+  (`X(대안 제시)`, `X.`), `지원불가`, `수용불가`, `unsupported`. `bulk_matrix.py` already read `×` as X, so the two tools
+  disagreed about the same row. They now share the codes, and a test compares the lists. `N/A (사유)` was read as
+  unsupported because of its `N`; a not-applicable code followed by a reason is not applicable.
+- `proposal_gate.py`: a `fit` other than `STRONG`, `PARTIAL` or `GAP` is INVALID AUDIT. A value such as `공백` or `G`
+  was not `GAP`, so the approved-but-not-met check did not run. `bulk_matrix.py` rejects a `fit` it cannot read instead of
+  copying it into the sidecar.
+- `references/architecture-review-runner.py` reported the risk "install default still create-winning-proposal" for every
+  installer that names its skills. It reads the default itself. The tracked reports of 2026-08 are unchanged.
+- Documents corrected against the code: `create-best-proposal/SKILL.md` said `build_deck.py` has 12 layouts (15);
+  `bulk-matrix.md` omitted the columns `fit`, `eval_weight`, `win_theme_id`, `risk` and the option `--audit-sidecar`;
+  `deck-production.md` omitted `item_label` of `scoreboard`, and its page-allocation example counted the fixed slides
+  differently from its own formula and gave the 25-point chapter fewer pages than the weights do; `README.en.md` lacked
+  six helper scripts the Korean README lists; `iteration-and-handoff.md` showed the attempts of `retry_guard.py` without
+  the enclosing object, which the tool refuses; `source-and-visual-evidence.md` gave `compare_requirements.py` without
+  its folder; the pre-submission card allowed `n-a` for package checks the gate does not accept as not applicable.
+- `proposal_gate.py` read a support cell as met unless it held one of its words for no, so an approved mandatory requirement
+  with `불가능`, `불가함`, `미 지원`, `지원 안 함`, `안됨`, `미충족`, `없음`, `not available`, a number or a list passed. The
+  cell is now a closed list: blank, a word for no, or one of `O`, `부분`, `조건부`, `N/A`, `확인필요` in a listed spelling,
+  with an optional remark in brackets. Anything else is INVALID AUDIT. The whole cell has to be the code, so `지원 안 함`
+  is not read as `지원`; a word for no wins where a cell says both (`O (일부 미지원)`). `bulk_matrix.py` gained the
+  spellings only the gate knew (`해당 없음`, `unsupported`, `✘`, `✖`, `❌`, `Ｘ`), and the test that compares the two lists
+  now runs in both directions. An audit that keeps a product note in `support` (`X.509 지원`) has to move it to `note`
+  or into brackets after the code. In the remark, letters and the multiplication sign are text (`O (별첨 No. 3)`,
+  `O (10G × 2식)`); only a Korean word for no is still read there (`O (일부 미지원)`, and also `O (미지원 기능 없음)`, which
+  has to be reworded).
+- `proposal_gate.py` did not read `compliance`, the field `requirements-and-evidence.md` tells the author to record in the
+  requirement ledger, so `compliance: non-compliant` on an approved mandatory requirement passed. The field is read as
+  the same state as `support`: `non-compliant` blocks without a buyer-granted exception, and a value outside the five
+  words is INVALID AUDIT. `build_audit_from_meta.py` dropped the field while building the audit; it carries it now.
+- `proposal_gate.py` checked a sum of money with the relative tolerance unless the unit was one of seven spellings, so a
+  total of 3,700 in `백만원` against components of 3,690 passed: ten million won. `천원`, `만원`, `백만원`, `억원`, `조원`,
+  `won`, `￦`, `유로` and the same units with a remark after them (`백만원(VAT 별도)`) are money now. Money in a larger unit
+  may differ by one step of the last place written, which is rounding; `명`, `대`, `M/M` and `%` keep `tolerance`.
+  English scales (`KRW million`, `USD thousand`, `$M`) and rates (`천원/월`, `백만원/년`) are read as money as well.
+- Documents corrected against the code after reading every reference file: `writing-style.md` and `review-checklist.md`
+  listed ten of the sixteen Korean words `quality_gate.py` searches, and the English list named `leading`, `only`,
+  `instant` and `complete/total coverage`, which the gate does not search (it looks for `leading provider`,
+  `leading solution`, `market-leading`); `review-checklist.md` gave the placeholder `샘플` where the gate searches
+  `샘플텍스트`; `verdict-vocabulary.md` lacked ten tools that print a verdict.
+- `references/architecture-review-runner.py` read the 14-line root `score_completeness.py` as the scorer, so the evidence
+  `dual_axis` was False on every run and two scores were lowered; it now reads the implementation. Its status check looked
+  for the bare word `READY` in the unified gate, and its backlog table and diagram were fixed text that named a default
+  installer and a missing `--explain` after both had changed; they are built from the evidence of the run. The two
+  tracked reports are the record of the earlier run and are not regenerated.
+- Two tests could pass without checking anything when their list came back empty (`test_every_shipped_skill_still_loads`,
+  `test_text_files_contain_no_nul_bytes`); each asserts the size of its list first. Found by a scan of every test for
+  assertions that sit under a condition, compare a value with itself, or discard a result.
+- `proposal_gate.py` counted `없음`, `자료 없음`, `증빙 없음`, `해당없음`, `확인 예정`, `미확보`, `no`, `none`, `null`,
+  `pending` and `to be provided` as evidence, and as the name of the person who granted an exception: the placeholder
+  rule knew `TBD` and `미정` and took every other word for a reference. A cell that as a whole says there is nothing, or
+  that it will come later, is a placeholder now. A reference that contains such a word (`장애 없음 확인서 2026-05`) is
+  not affected. Found by replacing every string of the ready fixtures with a wrong value and listing the fields where the
+  gate still said ready. Every field with a fixed set of values that the ready fixtures carry was already refused; a field
+  they do not carry (`compliance`) is not reached that way and is tested by adding it. The run is a test now
+  (`WrongValueSweepTests`) and is the guard of the class.
+- `verification_report.py` accepted a rendered or live pass whose tool was `none` and whose evidence was `["none"]` or
+  `["없음"]`, and `task_contract.py` let a task enter Verified on `evidence_links` of `["없음"]`: both asked only for a
+  nonempty string. A cell that as a whole says there is nothing, or that it will come later, is refused in both.
+- Thirty-eight exit codes had no test. Every plain `return 1`, `return 2` or `sys.exit` line and every
+  `return 1 if problems else 0` line of the shipped scripts outside the three gates was changed to return 0, one at a
+  time (137 changes), and the test files that name the script were run: 99 changes failed a test and 38 did not.
+  Most are the code for an input the tool cannot read or a file it cannot write; six are verdicts: a failing test run in
+  `run_repo_tests.py`, problems in `handoff_lint.py`, NO-GO in `score_completeness.py`, a mismatch in
+  `mapping_check.py --json`, blockers in `package_inspect.py --json` and a broken log in `evidence_chain.py rerun`.
+  `test_full_audit_findings_5.py` now fails on each of the 38, checked by applying each change again; the scripts are
+  unchanged. The three gates are covered by `gate_mutation_probe.py`, which gained twelve mutations for the rules above.
+  A third sample covered the other shapes (an exit message, `return code`, `return EXIT[...]`, a status table) in the
+  scripts outside the three gates: 23 changes, 11 caught and 10 not; ten more tests now fail on each of them (install_skill
+  refusals, the visual-compare status table, `--control` on a host that reads no files, `gate_mutation_probe.py` exit and
+  timeout) and two that timed out in the sample are covered too. Not sampled: `sys.exit(main())` wrappers and exit
+  statuses that arrive from a subprocess.
+- `test_rfx_rules.py` still put a cell divider in `fit` to check escaping; `bulk_matrix.py` refuses that value now, and the
+  test asserts the refusal.
 
 Changed
+- Compatibility: an audit that passed before can now be INVALID. `requirements[].support` and `compliance` must be one of
+  the listed values (a remark may follow in brackets) and `fit` must be `GAP`, `PARTIAL` or `STRONG`; free text in these
+  cells is refused with a message that lists the allowed values. See `audit-schema.md`.
+- Compatibility (continued): an approved requirement whose support or compliance is `확인필요` now blocks the submission;
+  a count may differ from its parts by one step in the last written place, not by 0.5%; a single component must match exactly;
+  `regulatory_checks[].owner`, `.requirement` and `numbers[].source` may be left out but, when written, must name something
+  (`없음`, an empty string, `null`, `[]` and `false` block; no tool in this repository writes them); `unified_gate.py` blocks a slide number (`slide:99`) that the supplied deck does not have. A remark that
+  reads as "not supported" is now named in the message. A gap of one step in a scaled money total with two or more
+  components still passes as rounding.
 - `trigger_eval_run.py`: a timed-out run of a should-trigger prompt is unmeasured, not a miss. The verdict is given only when the
   unmeasured runs cannot change it (two uses and a timeout pass; one use and two timeouts are NOT VERIFIED). `rate` is now the share
   of finished runs, and each row records `uses`. Reports written earlier are judged again from their counts by `--compare`.

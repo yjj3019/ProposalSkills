@@ -17,6 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
+SCORER = SKILLS / "create-best-proposal" / "scripts" / "score_completeness.py"
 KST = timezone(timedelta(hours=9))
 
 DIMENSIONS = [
@@ -64,7 +65,9 @@ def collect_evidence() -> dict:
     best_skill = read(SKILLS / "create-best-proposal" / "SKILL.md")
     sib = read(SKILLS / "create-best-proposal" / "references" / "sibling-map.md")
     install = read(ROOT / "install_skill.py")
-    score = read(ROOT / "score_completeness.py")
+    # The root score_completeness.py is a 14-line entry point that loads the implementation, so the words looked for below
+    # were never in it: `dual_axis` was False for every run and the consistency and determinism scores were lowered.
+    score = read(SCORER)
     tests = list(ROOT.glob("test_*.py")) + list((SKILLS).rglob("test_*.py"))
     tests = [t for t in tests if "__pycache__" not in str(t)]
     has_vendor = (SKILLS / "create-best-proposal" / "vendor").is_dir()
@@ -77,7 +80,9 @@ def collect_evidence() -> dict:
     build_audit = exists("skills", "create-best-proposal", "scripts", "build_audit_from_meta.py")
     bulk = exists("skills", "create-best-proposal", "scripts", "bulk_matrix.py")
     fixtures = list((SKILLS / "create-best-proposal" / "fixtures").glob("*")) if best else []
-    default_install = "create-winning-proposal" in install and "DEFAULT_NAME" in install
+    # Whether the installer's default is the governance layer instead of the flagship. Looking for the two words anywhere
+    # in the file was true for every installer that names its skills, so the risk was reported after the default changed.
+    default_install = re.search(r"""(?m)^DEFAULT_NAME\s*=\s*["']create-winning-proposal["']""", install) is not None
     dual_axis = "readiness" in score and "quality_score" in score
     playbook = exists("skills", "create-best-proposal", "references", "master-playbook.md")
     # relative path coupling in best skill docs
@@ -276,10 +281,11 @@ def base_scores(ev: dict) -> dict[str, float]:
         v += 1.0
     if exists("skills", "create-best-proposal", "references", "sibling-map.md"):
         v += 1.5
-    # status vocab may diverge (READY vs SUBMISSION-READY)
-    sc = read(ROOT / "score_completeness.py")
+    # status vocabulary diverges when the scorer says SUBMISSION-READY and the unified gate never does. Looking for the
+    # bare word READY in the gate was true of every gate, and the scorer text read was the entry point, which has no status.
+    sc = read(SCORER)
     ug = read(SKILLS / "create-best-proposal" / "scripts" / "unified_gate.py")
-    if "SUBMISSION-READY" in sc and "READY" in ug:
+    if "SUBMISSION-READY" in sc and "SUBMISSION-READY" not in ug:
         v -= 0.8
     s["consistency"] = max(0, min(10, v))
 
@@ -377,6 +383,23 @@ def run_all() -> dict:
     }
 
 
+def backlog_rows(ev: dict, means: dict) -> list[str]:
+    """The backlog rows the evidence of this run supports. The table was fixed text, so it listed a default installer
+    and a missing explain option long after both were changed."""
+    rows = []
+    if not ev["has_vendor"] and ev["best"]:
+        rows.append("| P1 | Partial-install fragility | coupling weak without vendor/ | vendor gates into best or install plugin deps |")
+    if not ev["explain"]:
+        rows.append("| P1 | Gate has no explain/remediation output | determinism/operability | add --explain and golden fixtures |")
+    if means.get("consistency", 10) < 8:
+        rows.append("| P2 | Status vocab drift | consistency | READY ≡ SUBMISSION-READY alias table |")
+    if ev["default_install"]:
+        rows.append("| P2 | Default install not flagship | operability | DEFAULT_NAME=create-best-proposal or --all default |")
+    if ev["rel_count"] >= 4:
+        rows.append("| P2 | Sibling path coupling | coupling | package references or runtime skill resolver |")
+    return rows or ["| - | No finding in the automated scan | - | - |"]
+
+
 def render_markdown(data: dict) -> str:
     lines = [
         "# Architecture Review Report — ProposalSkills ×10",
@@ -457,18 +480,15 @@ def render_markdown(data: dict) -> str:
         "       ├─ create-proposal-document (content bank + quality_gate)",
         "       └─ create-winning-proposal  (audit schema + proposal_gate)",
         "  score_completeness.py            (root dual-axis scorer → imports winning gate)",
-        "  install_skill.py                 (copytree per skill; default=winning)",
+        "  install_skill.py                 (copytree per skill; default="
+        + ("winning" if ev["default_install"] else "flagship") + ")",
         "```",
         "",
         "### P0 / P1 / P2 backlog (from 10-run consensus)",
         "",
         "| Pri | Finding | Why it scored down | Suggested fix |",
         "|---|---|---|---|",
-        "| P1 | Partial-install fragility | coupling weak without vendor/ | vendor gates into best or install plugin deps |",
-        "| P1 | Gate UX lag vs origin/main | determinism/operability | merge a4cc4a3 --explain + goldens |",
-        "| P2 | Status vocab drift | consistency | READY ≡ SUBMISSION-READY alias table |",
-        "| P2 | Default install not flagship | operability | DEFAULT_NAME=create-best-proposal or --all default |",
-        "| P2 | Sibling path coupling | coupling | package references or runtime skill resolver |",
+        *backlog_rows(ev, data["dimension_means"]),
         "",
         "### Verdict",
         "",
@@ -476,11 +496,9 @@ def render_markdown(data: dict) -> str:
         f"(range {data['overall']['min']}–{data['overall']['max']}, σ={data['overall']['stdev']}).",
         "",
         "The **3-layer model is sound** and is the main source of high layering/modularity/extensibility scores. "
-        "The main drag is **deploy topology** (best skill depends on siblings without vendoring) and "
-        "**control-plane UX lag** versus published origin/main explain/remediation work.",
-        "",
-        "**Ship recommendation:** merge remote gate depth *into* local orchestration breadth — "
-        "do not choose one side of the fork exclusively.",
+        + ("The main drag is **deploy topology** (best skill depends on siblings without vendoring)"
+           if not ev["has_vendor"] else "No deploy-topology drag was found")
+        + ("." if ev["explain"] else " and **control-plane UX lag**: the gate has no explain/remediation output."),
         "",
     ]
     return "\n".join(lines)

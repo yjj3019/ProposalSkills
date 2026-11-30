@@ -76,7 +76,8 @@ These are project-operation records, not new audit approval fields or automatic-
 
 These turn the rules above into checks. None adds an approval field, and none replaces the gates.
 
-- **Stop rule**: record each fix-and-recheck attempt as `{"failures": [...], "passed": [...]}` and run
+- **Stop rule**: record each fix-and-recheck attempt as `{"failures": [...], "passed": [...]}` inside
+  `{"attempts": [...]}` (a bare list is invalid input; `max_attempts` and `same_cause_limit` are optional, default 3) and run
   `scripts/retry_guard.py attempts.json`. It stops on a regression (a check that passed now fails), on the same
   failure three times in a row, or when the attempt budget is spent, then asks you to report instead of repeating.
 - **Tamper-evident check log**: `scripts/evidence_chain.py append LOG --command "..." --exit-code N --artifact FILE`

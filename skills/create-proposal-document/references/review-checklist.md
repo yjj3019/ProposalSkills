@@ -42,7 +42,8 @@ Deliver original + severity-sorted findings + minimum corrections + scope/limita
       what is proposed and why / measurable outcome and risk / next step.
 
 ### 3. Exaggeration and evidence
-- [ ] Search Korean banned-word inputs: 최고·완벽·혁신적·획기적·100%·무중단·완전 자동화·위험 제로·유일한.
+- [ ] Search Korean banned-word inputs: 최고·완벽·혁신적·획기적·100%·무중단·완전 자동화·위험 제로·유일한·업계 1위·
+      최첨단·압도적·탁월한·독보적·최상위·차원이 다른 (the list of writing-style.md section 2).
       Check same-page objective evidence/scope for each hit; otherwise replace.
 - [ ] Every track-record, certification, performance, SLA claim has source, reference date, scope.
 - [ ] The `[unverified]` list is empty or reported to the user.
@@ -70,7 +71,7 @@ Deliver original + severity-sorted findings + minimum corrections + scope/limita
 - [ ] Fonts are prescribed or official fallbacks (one-line notice for temporary fallback).
 - [ ] No color-only statuses/categories; labels/symbols accompany them.
 - [ ] Tables have headers/units/sources/reference dates; figures have captions/alt text.
-- [ ] 0 remaining placeholders (preserved test inputs: lorem·xxxx·샘플·TBD).
+- [ ] 0 remaining placeholders (preserved test inputs: lorem·xxxx·샘플텍스트·TBD·placeholder·OOO·○○○·p.__).
 
 ### 8. Final render — machine check: `deck_check.py --render --png-dir out/png --emit-render render.json`
 - [ ] PDF page count equals slide count; reflect `render.json` `verified:true` in meta.render.

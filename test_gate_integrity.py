@@ -322,6 +322,15 @@ class SubmissionValidationRegressionTests(unittest.TestCase):
         audit.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         return run(UG, audit, "--doc", doc, "--no-explain", *extra)
 
+    def test_a_slide_the_deck_does_not_have_blocks_the_submission(self):
+        doc, data = self._submission()
+        data["requirements"][0]["response_refs"] = ["slide:99"]
+        proc = self._run(doc, data)
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("cites slide 99", proc.stdout)
+        data["requirements"][0]["response_refs"] = ["slide:1"]
+        self.assertEqual(self._run(doc, data).returncode, 0)
+
     def test_submission_rechecks_minute_unit_in_actual_pptx(self):
         doc, data = self._submission()
         data["numbers"].append({"id": "SLA", "label": "장애응답", "value": 15,
@@ -1103,6 +1112,422 @@ class BoundedVerificationTests(unittest.TestCase):
         self.assertFalse(block["verified"])
         self.assertFalse(block["visual_review_approved"])
         self.assertEqual(block["artifact_hash"], digest_of(doc))
+
+
+class UnsupportedSpellingTests(unittest.TestCase):
+    """An approved requirement whose support cell said "no" in another spelling passed: the multiplication sign, a cross
+    mark, `X(대안 제시)`, `X.` and `지원불가` were not read as unsupported, and an unknown `fit` was simply not GAP."""
+
+    def not_met(self, **fields) -> bool:
+        data = ready_audit()
+        data["requirements"][0].update(fields)
+        return any("approved but not met" in f for f in pg.evaluate(data))
+
+    def test_every_way_of_writing_no_blocks_an_approved_requirement(self):
+        for support in ("×", "✕", "✖", "❌", "X(대안 제시)", "X(미수용)", "X.", "X:", "미지원(로드맵)", "지원불가", "수용불가",
+                        "Not supported", "unsupported"):
+            with self.subTest(support=support):
+                self.assertTrue(self.not_met(support=support, fit=""))
+
+    def test_a_supported_or_not_applicable_cell_is_not_read_as_no(self):
+        for support in ("O", "O 수용", "N/A", "N/A (사유)", "N / A", "해당없음(클라우드 한정)", "XML 지원", "X.509 지원",
+                        "NoSQL 지원", "NAS 지원", "N+1 이중화 지원", "2×10G 지원", "불가피한 경우 제외 지원"):
+            with self.subTest(support=support):
+                self.assertFalse(self.not_met(support=support, fit="STRONG"))
+
+    def test_the_matrix_and_the_gate_agree_on_every_support_code(self):
+        # The guard for the drift itself: bulk_matrix.py knew `×` and the gate did not.
+        import bulk_matrix as bm
+        for alias, code in bm.SUPPORT_ALIASES.items():
+            with self.subTest(alias=alias):
+                self.assertEqual(pg.is_unsupported(alias), code == "X")
+                self.assertEqual(pg.read_support(alias), code)
+        # ... and the other way: a spelling the gate reads is one the matrix writes down as the same state.
+        gate_side = [(alias, code) for code, aliases in pg.SUPPORT_READINGS.items() for alias in aliases]
+        gate_side += [(code, "X") for code in pg.UNSUPPORTED_CODES] + [(mark, "X") for mark in pg.CROSS_MARKS]
+        for alias, code in gate_side:
+            with self.subTest(gate_alias=alias):
+                self.assertEqual(bm.normalize_support(alias, "R1"), code)
+        self.assertEqual({c for c in bm.SUPPORT_CODES if c}, set(pg.SUPPORT_CODES))
+
+    def unreadable(self, support) -> bool:
+        data = ready_audit()
+        data["requirements"][0]["support"] = support
+        return any("unreadable support" in f for f in pg.validate_schema(data))
+
+    def test_a_support_cell_outside_the_lists_is_refused_not_passed(self):
+        # Each of these said "no" or said nothing the gate knows, and the approved requirement passed as met.
+        for support in ("불가능", "불가함", "미 지원", "지원 안 함", "지원하지 않음", "안됨", "미충족", "없음", "제외", "X표",
+                        "not available", "maybe", "X.509 지원", "지원 예정", 0, 1, False, True, ["X"], {"code": "X"}):
+            with self.subTest(support=support):
+                self.assertTrue(self.unreadable(support))
+                self.assertIsNone(pg.read_support(support))
+                data = ready_audit()
+                data["requirements"][0]["support"] = support
+                self.assertNotEqual(pg.readiness(data, pg.evaluate(data))[1], 0)
+
+    def test_a_listed_code_is_read_with_or_without_a_remark(self):
+        for support, code in (("O", "O"), ("o", "O"), ("O 수용", "O"), ("O(인증서 첨부)", "O"), ("지원.", "O"), ("YES (v2)", "O"),
+                              ("준수", "O"), ("△", "부분"), ("부분 [2단계]", "부분"), ("△ 조건부", "조건부"), ("조건부", "조건부"),
+                              ("N/A", "N/A"), ("N/A (사유)", "N/A"), ("해당 없음", "N/A"), ("-", "N/A"),
+                              ("확인필요", "확인필요"), ("TBD", "확인필요"), ("?", "확인필요"),
+                              ("X", "X"), ("×", "X"), ("미지원(로드맵)", "X"), ("", ""), ("   ", ""), (None, "")):
+            with self.subTest(support=support):
+                self.assertEqual(pg.read_support(support), code)
+                self.assertFalse(self.unreadable(support))
+        data = ready_audit()
+        data["requirements"][0].pop("support", None)
+        self.assertFalse(any("unreadable support" in f for f in pg.validate_schema(data)))
+
+    def test_compliance_recorded_as_non_compliant_blocks_an_approved_requirement(self):
+        # requirements-and-evidence.md tells the author to record `compliance`; the gate did not read the field.
+        for value in ("non-compliant", "Non-Compliant", "non_compliant", "non compliant"):
+            with self.subTest(compliance=value):
+                self.assertTrue(self.not_met(compliance=value, support="", fit=""))
+        for value in ("compliant", "partially-compliant", "not-applicable", "needs-confirmation", "", None):
+            with self.subTest(compliance=value):
+                self.assertFalse(self.not_met(compliance=value, support="O", fit="STRONG"))
+        for value in ("no", "미준수", "noncompliant", "fail", False, 0, ["non-compliant"]):
+            with self.subTest(compliance=value):
+                data = ready_audit()
+                data["requirements"][0]["compliance"] = value
+                self.assertTrue(any("unreadable compliance" in f for f in pg.validate_schema(data)))
+                self.assertNotEqual(pg.readiness(data, pg.evaluate(data))[1], 0)
+        data = ready_audit()
+        data["requirements"][0].update(compliance="non-compliant",
+                                       exception={"granted_by": "발주처 사업담당", "evidence": ["QNA-12 회신"]})
+        self.assertFalse(any("approved but not met" in f for f in pg.evaluate(data)))
+
+    def test_compliance_reaches_the_gate_through_the_builder(self):
+        # The builder copied a fixed list of requirement fields without `compliance`, so an audit built from a meta file
+        # never showed the gate the state the ledger recorded.
+        meta_path = Path(__file__).resolve().parent / "skills/create-best-proposal/fixtures/meta_sample.json"
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        meta["requirements"][0].update(state="approved", compliance="non-compliant", evidence_refs=["검수 확인서 2026-06"])
+        built = bam.build_audit(meta)
+        self.assertEqual(built["requirements"][0]["compliance"], "non-compliant")
+        rid = built["requirements"][0]["id"]
+        self.assertTrue(any(f"requirement {rid} is approved but not met" in f for f in pg.evaluate(built)))
+        meta["requirements"][0]["compliance"] = "미준수"
+        self.assertTrue(any("unreadable compliance" in f for f in pg.validate_schema(bam.build_audit(meta))))
+
+    def test_a_remark_in_brackets_is_text_not_a_code(self):
+        # 'No. 3', the multiplication sign and 'Type X' in a remark were read as "no" and blocked a supported requirement.
+        for support, code in (("O (별첨 No. 3)", "O"), ("O (10G × 2식)", "O"), ("O (Type X 장비)", "O"),
+                              ("부분 (Y/N 선택)", "부분"), ("O [X.509]", "O"), ("지원 (NO.1 사업자)", "O"),
+                              ("O (N+1 이중화)", "O"), ("조건부（N 사 장비 한정）", "조건부")):
+            with self.subTest(support=support):
+                self.assertEqual(pg.read_support(support), code)
+                self.assertFalse(self.not_met(support=support, fit="STRONG"))
+        # A Korean word for no in the remark is still read: the gate cannot tell '일부 미지원' from '미지원 기능 없음', so it
+        # refuses both and the author rewords the remark or writes 부분.
+        for support in ("O (일부 미지원)", "O (미지원 기능 없음)", "지원（일부 불가）"):
+            with self.subTest(support=support):
+                self.assertEqual(pg.read_support(support), "X")
+        # ... and the code before the bracket is read as before.
+        for support in ("X (대안 제시)", "N (대안)", "× (로드맵)", "NO [차기 버전]"):
+            with self.subTest(support=support):
+                self.assertEqual(pg.read_support(support), "X")
+
+    def test_no_wins_where_a_cell_says_both(self):
+        for support in ("O (일부 미지원)", "지원 / 일부 불가", "부분(나머지 미수용)", "O, X"):
+            with self.subTest(support=support):
+                self.assertEqual(pg.read_support(support), "X")
+                self.assertTrue(self.not_met(support=support, fit="STRONG"))
+
+    def test_an_unknown_fit_is_a_schema_error_not_a_pass(self):
+        for fit in ("공백", "G", "갭", "GAP(로드맵)", "banana", 3, ["GAP"]):
+            with self.subTest(fit=fit):
+                data = ready_audit()
+                data["requirements"][0]["fit"] = fit
+                self.assertTrue(any("unsupported fit" in f for f in pg.validate_schema(data)))
+        for fit in ("GAP", "gap", " Partial ", "STRONG", "", None):
+            with self.subTest(fit=fit):
+                data = ready_audit()
+                data["requirements"][0]["fit"] = fit
+                self.assertFalse(any("unsupported fit" in f for f in pg.validate_schema(data)))
+
+    def test_the_matrix_refuses_a_fit_it_cannot_read(self):
+        import bulk_matrix as bm
+        row = {"id": "REQ-001", "section": "기능", "item": "로그인", "text": "SSO", "support": "O"}
+        self.assertEqual(bm.normalize(dict(row, fit="공백"), 1)["fit"], "GAP")
+        self.assertEqual(bm.normalize(dict(row), 1)["fit"], "")
+        with self.assertRaisesRegex(ValueError, "unknown fit"):
+            bm.normalize(dict(row, fit="갭"), 1)
+
+
+class NothingAsEvidenceTests(unittest.TestCase):
+    """evidence_refs of `없음`, `none`, `자료 없음` or `확인 예정` counted as evidence: the placeholder rule knew TBD and
+    미정 and took every other word for a reference."""
+
+    NOTHING = ("no", "none", "null", "unknown", "pending", "n.a.", "not available", "Not Yet", "to be provided",
+               "To be confirmed", "없음", "없 음", "(없음)", "없음.", "해당없음", "자료 없음", "증빙 없음", "근거없음", "담당자 없음",
+               "미확보", "미제출", "모름", "예정", "확인 예정", "제출 예정", "검토 중")
+    NAMED = ("장애 없음 확인서 2026-05", "미상환 채무 없음 확인서", "예정공정표 v2", "검토 회의록 2026-06-01",
+             "진행 중 과제 목록.xlsx", "김미정 주무관", "no-reply 메일 접수증", "proposal.pptx#slide-18", "QNA-12 회신")
+
+    def test_a_cell_that_says_nothing_exists_is_not_evidence(self):
+        for value in self.NOTHING:
+            with self.subTest(value=value):
+                self.assertFalse(pg._evidence_ok([value]))
+                data = ready_audit()
+                data["requirements"][0]["evidence_refs"] = [value]
+                self.assertTrue(any("approved without evidence_refs" in f for f in pg.evaluate(data)))
+
+    def test_a_reference_that_contains_such_a_word_is_still_a_reference(self):
+        for value in self.NAMED:
+            with self.subTest(value=value):
+                self.assertTrue(pg._evidence_ok([value]))
+        self.assertTrue(pg._evidence_ok(["없음", "견적서 v3"]))  # one real reference is enough
+
+    def test_the_gate_and_the_report_validator_agree_on_what_says_nothing(self):
+        # Two tools hold this rule. A word one of them takes for a reference and the other refuses is the drift that let
+        # `×` through the gate.
+        import verification_report as vreport
+        self.assertEqual(pg._NOTHING_RE.pattern, vreport.NOTHING.pattern)
+        for value in self.NOTHING + ("TBD", "미정", "n/a"):
+            with self.subTest(value=value):
+                self.assertTrue(pg._is_placeholder(value))
+                self.assertTrue(vreport.names_nothing(value))
+        for value in self.NAMED + ("soffice 24", "out/png", "render.json"):
+            with self.subTest(value=value):
+                self.assertFalse(pg._is_placeholder(value))
+                self.assertFalse(vreport.names_nothing(value))
+
+    def test_an_exception_granted_by_nobody_is_not_an_exception(self):
+        data = ready_audit()
+        data["requirements"][0].update(support="X", exception={"granted_by": "없음", "evidence": ["QNA-12 회신"]})
+        self.assertTrue(any("approved but not met" in f for f in pg.evaluate(data)))
+        data["requirements"][0]["exception"] = {"granted_by": "발주처 사업담당", "evidence": ["확인 예정"]}
+        self.assertTrue(any("approved but not met" in f for f in pg.evaluate(data)))
+        data["requirements"][0]["exception"] = {"granted_by": "발주처 사업담당", "evidence": ["QNA-12 회신"]}
+        self.assertFalse(any("approved but not met" in f for f in pg.evaluate(data)))
+
+
+class WrongValueSweepTests(unittest.TestCase):
+    """The guard for the class these defects share: a field with a short list of known values, and a pass for everything
+    outside the list. Every string of an audit that is ready is replaced with a wrong value, one at a time, and the gate may
+    stay ready only where the field is free text. A new field with a fixed set of values that accepts `zzz` fails here."""
+
+    FREE_TEXT = {
+        "attachments.[].name", "claims.[].evidence_refs.[]", "claims.[].id", "claims.[].text", "eligibility.[].criterion",
+        "eligibility.[].id", "numbers.[].id", "numbers.[].label", "numbers.[].source", "package.reviewer", "package.tool",
+        "regulatory_checks.[].evidence.[]", "regulatory_checks.[].id", "regulatory_checks.[].owner",
+        "regulatory_checks.[].requirement", "render.evidence.[]", "render.tool", "render.visual_reviewer",
+        "requirements.[].evidence_refs.[]", "requirements.[].id", "requirements.[].text", "submission.receipt_plan",
+        "submission.rehearsal_evidence.[]", "vendor_confirmations.[].id"}
+    # Fields where even "there is none" is accepted: names and identifiers, and one item of a list that keeps another real
+    # item. An optional owner, requirement or source is not one of them: when it is written it has to name something.
+    MAY_SAY_NOTHING = {
+        "attachments.[].name", "claims.[].evidence_refs.[]", "claims.[].id", "eligibility.[].id", "numbers.[].id",
+        "regulatory_checks.[].id", "requirements.[].evidence_refs.[]", "requirements.[].id", "vendor_confirmations.[].id"}
+
+    @classmethod
+    def setUpClass(cls):
+        fixtures_dir = Path(__file__).resolve().parent / "skills"
+        cls.bases = []
+        for path in sorted(fixtures_dir.glob("*/fixtures/audit*.json")):
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if pg.readiness(data, pg.evaluate(data))[1] == 0:
+                cls.bases.append((path.name, data))
+        cls.bases.append(("ready_audit()", ready_audit()))
+
+    @staticmethod
+    def leaves(node, path=()):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                yield from WrongValueSweepTests.leaves(value, path + (key,))
+        elif isinstance(node, list):
+            for index, value in enumerate(node):
+                yield from WrongValueSweepTests.leaves(value, path + (index,))
+        else:
+            yield path, node
+
+    @staticmethod
+    def put(data, path, value):
+        copied = copy.deepcopy(data)
+        node = copied
+        for key in path[:-1]:
+            node = node[key]
+        node[path[-1]] = value
+        return copied
+
+    def survivors(self, junk_values):
+        kept = set()
+        for _name, base in self.bases:
+            for path, value in self.leaves(base):
+                if not isinstance(value, str):
+                    continue
+                for junk in junk_values:
+                    changed = self.put(base, path, junk)
+                    if pg.readiness(changed, pg.evaluate(changed))[1] == 0:
+                        kept.add(".".join("[]" if isinstance(part, int) else part for part in path))
+        return kept
+
+    def test_the_sweep_has_ready_audits_to_work_on(self):
+        self.assertGreaterEqual(len(self.bases), 2, [name for name, _ in self.bases])
+        for name, base in self.bases:
+            self.assertEqual(pg.readiness(base, pg.evaluate(base))[1], 0, name)
+            self.assertGreater(sum(isinstance(v, str) for _, v in self.leaves(base)), 30, name)
+
+    def test_a_wrong_value_passes_only_in_a_free_text_field(self):
+        self.assertEqual(self.survivors(("zzz", "no", "X", "false", "maybe", "1")) - self.FREE_TEXT, set())
+
+    def test_a_statement_of_absence_passes_only_where_nothing_is_claimed(self):
+        self.assertEqual(self.survivors(("없음", "none", "TBD", "확인 예정")) - self.MAY_SAY_NOTHING, set())
+
+    def test_a_list_of_evidence_that_only_says_nothing_blocks(self):
+        checked = 0
+        for name, base in self.bases:
+            for path, value in self.leaves(base):
+                if isinstance(path[-1], int) and path[-2] in ("evidence_refs", "evidence", "rehearsal_evidence") \
+                        and path[-1] == 0 and path[0] != "claims":
+                    for junk in ("없음", "none", "확인 예정"):
+                        changed = self.put(base, path[:-1], [junk])
+                        self.assertNotEqual(pg.readiness(changed, pg.evaluate(changed))[1], 0, (name, path, junk))
+                        checked += 1
+        self.assertGreater(checked, 9)
+
+    def test_a_state_field_added_to_a_requirement_is_read(self):
+        # Fields the fixtures do not carry: the sweep above cannot reach them, and `compliance` was missed that way.
+        for name, base in self.bases:
+            for field, junk in (("support", "zzz"), ("support", "불가능"), ("fit", "zzz"), ("compliance", "zzz"),
+                                ("compliance", "non-compliant"), ("support", "X"), ("fit", "GAP")):
+                with self.subTest(base=name, field=field, junk=junk):
+                    changed = copy.deepcopy(base)
+                    approved = [r for r in changed["requirements"] if r.get("state") == "approved"]
+                    self.assertTrue(approved)
+                    approved[0][field] = junk
+                    self.assertNotEqual(pg.readiness(changed, pg.evaluate(changed))[1], 0)
+
+
+class MoneyUnitSumTests(unittest.TestCase):
+    """A total written in 백만원, 천원, 억원, 만원, `won` or `￦` was not money to the gate, so its sum was checked with the
+    relative tolerance: 3,700백만원 against components of 3,690백만원 passed, a gap of ten million won."""
+
+    def failures(self, unit, total, parts):
+        ids = [f"P{i}" for i in range(len(parts))]
+        numbers = [{"id": "N1", "label": "총 사업비", "value": total, "unit": unit, "components": ids}]
+        numbers += [{"id": pid, "label": "구성", "value": value, "unit": unit} for pid, value in zip(ids, parts)]
+        return pg.check_numbers(numbers)
+
+    def test_a_wrong_sum_blocks_in_every_way_of_writing_money(self):
+        for unit, total, parts in (("KRW", 3700000000, [2500000000, 1190000000]), ("원", 3700000000, [2500000000, 1190000000]),
+                                   ("won", 3700000000, [2500000000, 1190000000]), ("￦", 3700000000, [2500000000, 1190000000]),
+                                   ("천원", 3700000, [2500000, 1190000]), ("만원", 370000, [250000, 119000]),
+                                   ("백만원", 3700, [2500, 1190]), ("백만 원", 3700, [2500, 1190]),
+                                   ("백만원(VAT 별도)", 3700, [2500, 1190]), ("단위: 백만원", 3700, [2500, 1190]),
+                                   ("억원", 37, [25, 11.8]), ("억원", 37, [25.04, 11.94]), ("천 달러", 100, [50, 45])):
+            with self.subTest(unit=unit, total=total):
+                self.assertTrue(any("components sum" in f for f in self.failures(unit, total, parts)))
+
+    def test_a_correct_or_rounded_sum_passes(self):
+        for unit, total, parts in (("백만원", 3700, [2500, 1200]), ("백만원", 3700, [2500, 1199]), ("억원", 37, [25.1, 11.9]),
+                                   ("억원", 37.0, [25.1, 11.8]), ("천원", 10, [3.3, 3.3, 3.4]), ("원", 100, [50, 49]),
+                                   ("KRW", 3700000000, [2500000000, 1200000000])):
+            with self.subTest(unit=unit, total=total):
+                self.assertEqual(self.failures(unit, total, parts), [])
+
+    def test_money_is_recognised_with_an_english_scale_or_as_a_rate(self):
+        for unit in ("KRW million", "million KRW", "USD thousand", "$M", "M KRW", "천원/월", "백만원/년", "백만원 (부가세 포함)"):
+            with self.subTest(unit=unit):
+                self.assertEqual(pg.money_unit(unit), "scaled")
+                self.assertTrue(self.failures(unit, 3700, [2500, 1190]))
+        for unit in ("원/월", "USD/year", "KRW", "￦"):
+            with self.subTest(unit=unit):
+                self.assertEqual(pg.money_unit(unit), "base")
+
+    def test_a_unit_that_only_ends_like_money_keeps_the_relative_tolerance(self):
+        for unit in ("개 병원", "명", "대", "M/M", "개원", "병원", "", "M", "K", "MB", "Mbps", "명/월", "건/월", "백만", "개월", "%"):
+            with self.subTest(unit=unit):
+                self.assertEqual(pg.money_unit(unit), "")
+        self.assertTrue(self.failures("명", 1000, [500, 496]))            # 0.4% of a count is four persons, not rounding
+        self.assertTrue(self.failures("명", 1000, [500, 490]))
+
+
+class CountAndSourceTests(unittest.TestCase):
+    """The last places where a wrong value passed: a count was allowed 0.5% (fifty persons in ten thousand), one component
+    could differ from its total by a rounding step, an optional field could say "없음", and a requirement approved while
+    its own support cell said "확인필요" was accepted."""
+
+    def sums(self, unit, total, parts, **extra):
+        ids = [f"P{i}" for i in range(len(parts))]
+        numbers = [{"id": "N1", "label": "합계", "value": total, "unit": unit, "components": ids, **extra}]
+        numbers += [{"id": pid, "label": "구성", "value": value, "unit": unit} for pid, value in zip(ids, parts)]
+        return pg.check_numbers(numbers)
+
+    def test_a_count_is_not_allowed_half_a_percent(self):
+        for unit, total, parts in (("명", 10000, [5000, 4960]), ("대", 2000, [1000, 990]), ("M/M", 120, [60, 58]),
+                                   ("", 10000, [5000, 4960])):
+            with self.subTest(unit=unit, total=total):
+                self.assertTrue(any("components sum" in f for f in self.sums(unit, total, parts)))
+
+    def test_rounding_of_the_last_written_place_still_passes(self):
+        for unit, total, parts in (("명", 10, [3.3, 3.3, 3.4]), ("%", 100, [33.3, 33.3, 33.3]), ("명", 10000, [5000, 5000]),
+                                   ("시간", 10.1, [5.0, 5.1])):
+            with self.subTest(unit=unit, total=total):
+                self.assertEqual(self.sums(unit, total, parts), [])
+
+    def test_an_entry_that_sets_its_own_tolerance_keeps_it(self):
+        self.assertEqual(self.sums("명", 10000, [5000, 4960], tolerance=0.01), [])
+        self.assertTrue(self.sums("명", 10000, [5000, 4800], tolerance=0.01))
+
+    def test_one_component_cannot_differ_from_its_total(self):
+        for unit, total, parts in (("억원", 3.7, [3.8]), ("백만원", 3701, [3700]), ("명", 101, [100]), ("명", 1000, [996])):
+            with self.subTest(unit=unit, total=total):
+                self.assertTrue(any("components sum" in f for f in self.sums(unit, total, parts)))
+        self.assertEqual(self.sums("억원", 3.7, [3.7]), [])
+
+    def test_an_owner_requirement_or_source_that_is_written_must_name_something(self):
+        for junk in ("없음", "none", "TBD", "확인 예정", "", None, "  "):
+            data = ready_audit()
+            data["regulatory_checks"][0]["owner"] = junk
+            data["numbers"][0]["source"] = junk
+            failures = pg.evaluate(data)
+            with self.subTest(junk=junk):
+                self.assertTrue(any("regulatory check" in f and "owner that names nothing" in f for f in failures), failures)
+                self.assertTrue(any("source that names nothing" in f for f in failures), failures)
+            data = ready_audit()
+            data["regulatory_checks"][0]["requirement"] = junk
+            self.assertTrue(any("requirement that names nothing" in f for f in pg.evaluate(data)))
+
+    def test_an_owner_or_source_left_out_is_still_allowed(self):
+        data = ready_audit()
+        data["regulatory_checks"][0].pop("owner", None)
+        data["numbers"][0].pop("source", None)
+        self.assertEqual(pg.readiness(data, pg.evaluate(data))[1], 0)
+
+    def unconfirmed(self, **fields):
+        data = ready_audit()
+        data["requirements"][0].update(fields)
+        return [f for f in pg.evaluate(data) if "unconfirmed" in f]
+
+    def test_an_approved_requirement_whose_support_needs_confirmation_blocks(self):
+        for support in ("확인필요", "TBD", "?", "검토", "확인필요 (제조사 회신 대기)", "tbd"):
+            with self.subTest(support=support):
+                self.assertTrue(self.unconfirmed(support=support, fit="STRONG"))
+        for compliance in ("needs-confirmation", "needs_confirmation", "Needs Confirmation"):
+            with self.subTest(compliance=compliance):
+                self.assertTrue(self.unconfirmed(support="O", compliance=compliance))
+
+    def test_a_buyer_exception_does_not_clear_an_unconfirmed_support(self):
+        granted = {"granted_by": "발주처 담당 김OO", "evidence": ["질의회신 2026-05-02 No.4"]}
+        self.assertTrue(self.unconfirmed(support="확인필요", exception=granted))
+
+    def test_a_confirmed_support_is_not_blocked_as_unconfirmed(self):
+        for support in ("O", "부분", "조건부", "N/A", "O (확인필요 항목 없음)"):
+            with self.subTest(support=support):
+                self.assertEqual(self.unconfirmed(support=support, fit="STRONG"), [])
+
+    def test_the_message_names_the_word_in_a_remark_that_reads_as_no(self):
+        data = ready_audit()
+        data["requirements"][0].update(support="O (미지원 기능 없음)", fit="STRONG")
+        failures = [f for f in pg.evaluate(data) if "approved but not met" in f]
+        self.assertTrue(failures)
+        self.assertIn("미지원", failures[0])
+        self.assertIn("write the code alone", failures[0])
+        data["requirements"][0].update(support="X", fit="GAP")
+        self.assertNotIn("write the code alone", [f for f in pg.evaluate(data) if "approved but not met" in f][0])
 
 
 if __name__ == "__main__":

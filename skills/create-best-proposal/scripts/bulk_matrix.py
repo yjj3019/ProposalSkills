@@ -26,8 +26,9 @@ SUPPORT_ALIASES = {
     "O": "O", "○": "O", "Y": "O", "YES": "O", "지원": "O", "수용": "O", "FULL": "O",
     "부분": "부분", "PARTIAL": "부분", "P": "부분", "◐": "부분", "△": "부분", "부분지원": "부분", "부분수용": "부분",
     "조건부": "조건부", "CONDITIONAL": "조건부", "C": "조건부",
-    "X": "X", "×": "X", "N": "X", "NO": "X", "미지원": "X", "불가": "X",
-    "N/A": "N/A", "NA": "N/A", "해당없음": "N/A", "-": "N/A",
+    "X": "X", "×": "X", "✗": "X", "✕": "X", "N": "X", "NO": "X", "미지원": "X", "불가": "X", "부적합": "X",
+    "지원불가": "X", "수용불가": "X", "UNSUPPORTED": "X", "✘": "X", "✖": "X", "❌": "X", "Ｘ": "X",
+    "N/A": "N/A", "NA": "N/A", "해당없음": "N/A", "해당 없음": "N/A", "-": "N/A",
     "확인필요": "확인필요", "TBD": "확인필요", "?": "확인필요", "검토": "확인필요",
     # Display-form Korean labels (bid-and-submission.md XLSX compliance levels).
     "준수": "O", "부분준수": "부분", "조건부준수": "조건부", "미지원": "X", "해당없음": "N/A",
@@ -133,6 +134,9 @@ def normalize(row: dict[str, Any], index: int) -> dict[str, str]:
         fit = "PARTIAL"
     elif fit in {"GAP", "G", "공백"}:
         fit = "GAP"
+    elif fit:
+        # An unknown support code is refused; an unknown fit went into the sidecar as written, where it was not GAP.
+        raise ValueError(f"row {rid}: unknown fit {fit!r} (allowed: ['GAP', 'PARTIAL', 'STRONG'])")
     return {
         "id": rid,
         "section": str(row.get("section") or row.get("구분") or ""),
