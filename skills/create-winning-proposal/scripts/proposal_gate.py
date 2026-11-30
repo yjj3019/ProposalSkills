@@ -443,7 +443,7 @@ def _last_place(values) -> float:
     return 10.0 ** -places
 
 
-def _tolerance_for(item: dict, value: float, tol: float, parts: tuple = ()) -> float:
+def _tolerance_for(item: dict, value: float, tol: float, parts: tuple = (), explicit: bool = False) -> float:
     """Choose tolerance by item type: absolute for money, relative otherwise.
 
     Money in its base unit may differ by one unit. Money in a larger unit may differ by one step of the last place written
@@ -453,8 +453,17 @@ def _tolerance_for(item: dict, value: float, tol: float, parts: tuple = ()) -> f
     if kind == "base":
         return CURRENCY_ABS_TOLERANCE
     if kind == "scaled":
+        if len(parts) < 2:
+            return 1e-9  # one component and its total are the same figure; rounding cannot make them differ
         return _last_place((value, *parts)) * (1 + 1e-9)  # the step itself is allowed; float noise must not decide
-    return max(tol * max(abs(value), 1), 1e-9)
+    relative = max(tol * max(abs(value), 1), 1e-9)
+    if explicit:
+        return relative  # the author chose this tolerance for this entry
+    # The default 0.5% of 10,000 명 is 50 persons: a wrong count, not rounding. Without a tolerance of its own an entry
+    # may differ by one step of the last place written, as scaled money does.
+    if len(parts) < 2:
+        return min(relative, 1e-9)
+    return min(relative, _last_place((value, *parts)) * (1 + 1e-9))
 
 
 def _to_hours(item: dict) -> float | None:
@@ -495,6 +504,8 @@ def check_numbers(entries: object) -> list[str]:
             failures.append(f"number {nid} lacks a unit")
         if _is_placeholder(item.get("label")):
             failures.append(f"number {nid} lacks a label")
+        if "source" in item and _is_placeholder(item["source"]):
+            failures.append(f"number {nid} has a source that names nothing: {item['source']!r}")
         if "match_label" in item and not isinstance(item["match_label"], bool):
             failures.append(f"number {nid} match_label must be a boolean")
     for nid, item in by_id.items():
@@ -529,7 +540,8 @@ def check_numbers(entries: object) -> list[str]:
             try:
                 total = sum(by_id[p]["value"] for p in parts)
                 delta = abs(total - item["value"])
-                allowed = _tolerance_for(item, item["value"], tol, tuple(by_id[p]["value"] for p in parts))
+                allowed = _tolerance_for(item, item["value"], tol, tuple(by_id[p]["value"] for p in parts),
+                                         explicit="tolerance" in item)
             except OverflowError:
                 failures.append(f"number {nid} sum or tolerance exceeds the supported finite range")
                 continue
@@ -992,13 +1004,37 @@ def is_unsupported(value: object) -> bool:
     # The letters and cross marks are codes only before the bracket: in a remark they are text ('O (별첨 No. 3)',
     # 'O (10G × 2식)', 'O (Type X 장비)'), and reading them as "no" blocked a supported requirement. A Korean word for no
     # counts in the remark too ('O (일부 미지원)').
+    head_words, remark_words = _no_words(text)
+    return bool(head_words or remark_words)
+
+
+def _no_words(text: str) -> tuple[set[str], set[str]]:
+    """The words of 'no' found in the head of a normalised support cell and in its bracketed remark."""
     head, _, remark = re.sub(r"[\[（]", "(", text).partition("(")
     codes = {c.upper() for c in UNSUPPORTED_CODES}
 
     def words(part: str) -> set[str]:
         return {t.strip(" ·-.:;") for t in re.split(r"[\s/,()\[\]（）]+", part)} - {""}
 
-    return bool(words(head) & codes) or bool(words(remark) & {c for c in codes if not c.isascii()})
+    return words(head) & codes, words(remark) & {c for c in codes if not c.isascii()}
+
+
+def _unsupported_cause(value: object) -> str:
+    """Name the word in a bracketed remark that made the cell read as 'no', so the author can act on the message.
+
+    A remark such as '(미지원 기능 없음)' has the same shape as '(미지원 보완책 없음)', the second of which is a real no, so the
+    reading stays closed and the message says how to write it instead.
+    """
+    if not isinstance(value, str):
+        return ""
+    text = value.strip().upper()
+    for mark in CROSS_MARKS:
+        text = text.replace(mark, "X")
+    head_words, remark_words = _no_words(re.sub(r"\s*/\s*", "/", text))
+    if head_words or not remark_words:
+        return ""
+    return (f" — the remark contains {', '.join(sorted(remark_words))}, which reads as not supported; "
+            "write the code alone (O) and move the remark to a field that is not read as support")
 
 
 def read_support(value: object) -> str | None:
@@ -1100,7 +1136,14 @@ def _check_requirements(data: dict) -> list[str]:
                     f"requirement {item.get('id', '?')} is approved but not met "
                     f"(support={item.get('support', '')!r}, fit={item.get('fit', '')!r}, "
                     f"compliance={item.get('compliance', '')!r}); "
-                    "needs a buyer-granted exception with evidence")
+                    "needs a buyer-granted exception with evidence" + _unsupported_cause(item.get("support")))
+            # "Needs confirmation" is the one state that says the answer is not known yet. A reviewer cannot approve a
+            # requirement whose own support cell says so, and no buyer exception clears it: the remedy is to confirm.
+            elif "확인필요" in (read_support(item.get("support")), read_compliance(item.get("compliance"))):
+                failures.append(
+                    f"requirement {item.get('id', '?')} is approved while its support is unconfirmed "
+                    f"(support={item.get('support', '')!r}, compliance={item.get('compliance', '')!r}) — "
+                    "확인을 마친 뒤 support/compliance를 확정 값으로 고친다")
             continue
         # A mandatory requirement leaves the count only with a reason and a named reviewer; "TBD" is neither.
         if item.get("state") == "not-applicable" and not _is_placeholder(item.get("rationale")) \
@@ -1392,6 +1435,11 @@ def _check_confirmations(data: dict) -> list[str]:
     # Financial submissions with the financial flag enabled require a regulatory-check ledger.
     reg_checks = data.get("regulatory_checks", [])
     for check in reg_checks:
+        # Optional, but a field that is present has to name something: "없음" as an owner is nobody, and as the requirement
+        # it leaves the check without a subject.
+        for key in ("owner", "requirement"):
+            if key in check and _is_placeholder(check[key]):
+                failures.append(f"regulatory check {check.get('id', '?')} has a {key} that names nothing: {check[key]!r}")
         status = check.get("status")
         if status in {"gap", "in-progress"}:
             failures.append(f"regulatory check {check.get('id', '?')} is {status}")

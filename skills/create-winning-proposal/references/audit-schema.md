@@ -71,7 +71,9 @@ could yield READY. The following three guard categories close that gap.
   `unsupported`, `Not supported` and the cross marks `✗` `✕` `✖` `×` `❌` mean the same state, also with a bracket or a
   closing full stop or colon after the code (`X(대안 제시)`, `X.`). `bulk_matrix.py` accepts the same codes, and a test
   compares the two lists in both directions. `N/A`/`해당없음` do not mean unsupported, with or without a reason after them.
-  A word for no wins wherever it stands in the cell (`O (일부 미지원)` is X).
+  A word for no wins wherever it stands in the cell (`O (일부 미지원)` is X). `O (미지원 기능 없음)` is X too, because
+  `O (미지원 보완책 없음)` has the same shape and is a real no; the message names the word and says to write the code
+  alone.
 - **Support is a closed list**: a `support` value is blank, a nonacceptance alias, or one of the codes
   `O | 부분 | 조건부 | N/A | 확인필요` in a listed spelling (`O`, `○`, `Y`, `YES`, `지원`, `수용`, `FULL`, `준수`, `O 수용`;
   `부분`, `PARTIAL`, `P`, `◐`, `△`, `부분지원`, `부분수용`, `부분준수`, `△ 부분`; `조건부`, `CONDITIONAL`, `C`, `조건부준수`,
@@ -82,6 +84,8 @@ could yield READY. The following three guard categories close that gap.
 - **`compliance`** (the ledger word of requirements-and-evidence.md) is read as the same state: `compliant`,
   `partially-compliant`, `non-compliant`, `not-applicable`, `needs-confirmation` (case, `_` and spaces ignored).
   `non-compliant` with `state: approved` blocks like `support: X`; any other value is INVALID AUDIT.
+  A mandatory requirement with `state: approved` and support `확인필요` (or `TBD`, `?`, `검토`) or compliance
+  `needs-confirmation` blocks as unconfirmed, and no buyer exception clears it: confirm, then write the confirmed value.
   `fit` accepts only `STRONG`, `PARTIAL`, `GAP` (case and surrounding spaces ignored); any other value is INVALID AUDIT,
   because a value that is not `GAP` would skip this check.
   Meta→audit preserves `exception` and `response_refs`.
@@ -178,7 +182,11 @@ could yield READY. The following three guard categories close that gap.
   level**, not relative tolerance, for sum checks. Money in a larger unit (`천원`, `만원`, `백만원`, `억원`, `조원`, `천 달러`;
   a remark may follow, `백만원(VAT 별도)`) may differ by one step of the last place written, which is rounding: 1 for whole
   `백만원`, 0.1 for `11.9억원`. Before this rule such a unit got the relative tolerance, and 3,700백만원 against
-  components of 3,690백만원 passed. Other units (`명`, `대`, `M/M`, `%`) keep `tolerance`.
+  components of 3,690백만원 passed. A sum of other units (`명`, `대`, `M/M`, `%`) may differ by the same one step unless the
+  entry sets its own `tolerance` (then that relative tolerance applies): the default 0.5% allowed fifty persons in ten
+  thousand. A total with one component must equal it; rounding needs two or more.
+  `regulatory_checks[].owner`, `regulatory_checks[].requirement` and `numbers[].source` may be left out, but when written
+  they have to name something (`없음`, `TBD` and a blank are refused).
   An empty submission register requires `numbers_not_applicable` rationale.
   Document matching accepts only the **body seen by evaluators**, blocking values appearing solely in notes/layouts/masters.
   Distinguish decimals/units/sign: Korean examples `37.5개월` does not evidence `37`;

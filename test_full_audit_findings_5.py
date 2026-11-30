@@ -450,5 +450,58 @@ class ArchitectureRunnerEvidenceTests(unittest.TestCase):
         self.assertEqual(len(self.runner.backlog_rows(dict(flipped, default_install=False, explain=True), {})), 1)
 
 
+class SlideReferenceTests(unittest.TestCase):
+    """A response or evidence location such as `slide:99` was never compared with the deck it points into."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.gate = skill_script("unified_gate")
+
+    def deck(self, slides: int) -> Path:
+        import zipfile
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "proposal.pptx"
+        with zipfile.ZipFile(path, "w") as archive:
+            for number in range(1, slides + 1):
+                archive.writestr(f"ppt/slides/slide{number}.xml", "<p/>")
+            archive.writestr("ppt/slideLayouts/slideLayout1.xml", "<p/>")
+        return path
+
+    def failures(self, refs, field="response_refs", slides=17, kind="requirements"):
+        data = {kind: [{"id": "R1", field: refs}]}
+        return self.gate.check_slide_refs(data, self.deck(slides))
+
+    def test_a_slide_the_deck_does_not_have_is_named(self):
+        for ref in ("slide:99", "proposal.pptx#slide-18", "deck:slide18 표", "Slide 0", "slide: 40"):
+            with self.subTest(ref=ref):
+                failures = self.failures([ref])
+                self.assertEqual(len(failures), 1, failures)
+                self.assertIn("17 slides", failures[0])
+        self.assertTrue(self.failures(["slide:99"], field="evidence_refs"))
+        self.assertTrue(self.failures(["slide:99"], kind="claims", field="evidence_refs"))
+
+    def test_a_slide_the_deck_has_passes(self):
+        for ref in ("slide:1", "slide:17", "proposal.pptx#slide-17", "deck:slide11 Wave 표", "Slide 12"):
+            with self.subTest(ref=ref):
+                self.assertEqual(self.failures([ref]), [])
+
+    def test_a_reference_into_another_file_or_free_text_is_not_judged(self):
+        for ref in ("reference_case.pptx#slide-40", "인증서 p.99", "kickoff.pdf slide:99", "slides 99", "미리슬라이드99"):
+            with self.subTest(ref=ref):
+                self.assertEqual(self.failures([ref]), [])
+        self.assertEqual(self.failures("slide:99", slides=0), [])  # a deck with no slides is the document gates' finding
+        for odd in (None, 5, [None, 5], {"a": 1}):
+            with self.subTest(odd=odd):
+                self.assertEqual(self.failures(odd), [])
+
+    def test_only_a_readable_pptx_is_judged(self):
+        data = {"requirements": [{"id": "R1", "response_refs": ["slide:99"]}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("proposal.docx", "broken.pptx"):
+                path = Path(tmp, name)
+                path.write_bytes(b"not a zip")
+                with self.subTest(name=name):
+                    self.assertEqual(self.gate.check_slide_refs(data, path), [])
+
+
 if __name__ == "__main__":
     unittest.main()

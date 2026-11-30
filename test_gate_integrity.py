@@ -322,6 +322,15 @@ class SubmissionValidationRegressionTests(unittest.TestCase):
         audit.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         return run(UG, audit, "--doc", doc, "--no-explain", *extra)
 
+    def test_a_slide_the_deck_does_not_have_blocks_the_submission(self):
+        doc, data = self._submission()
+        data["requirements"][0]["response_refs"] = ["slide:99"]
+        proc = self._run(doc, data)
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("cites slide 99", proc.stdout)
+        data["requirements"][0]["response_refs"] = ["slide:1"]
+        self.assertEqual(self._run(doc, data).returncode, 0)
+
     def test_submission_rechecks_minute_unit_in_actual_pptx(self):
         doc, data = self._submission()
         data["numbers"].append({"id": "SLA", "label": "장애응답", "value": 15,
@@ -1307,12 +1316,11 @@ class WrongValueSweepTests(unittest.TestCase):
         "regulatory_checks.[].requirement", "render.evidence.[]", "render.tool", "render.visual_reviewer",
         "requirements.[].evidence_refs.[]", "requirements.[].id", "requirements.[].text", "submission.receipt_plan",
         "submission.rehearsal_evidence.[]", "vendor_confirmations.[].id"}
-    # Fields where even "there is none" is accepted: names and identifiers, an optional source, and one item of a list
-    # that keeps another real item.
+    # Fields where even "there is none" is accepted: names and identifiers, and one item of a list that keeps another real
+    # item. An optional owner, requirement or source is not one of them: when it is written it has to name something.
     MAY_SAY_NOTHING = {
         "attachments.[].name", "claims.[].evidence_refs.[]", "claims.[].id", "eligibility.[].id", "numbers.[].id",
-        "numbers.[].source", "regulatory_checks.[].id", "regulatory_checks.[].owner", "regulatory_checks.[].requirement",
-        "requirements.[].evidence_refs.[]", "requirements.[].id", "vendor_confirmations.[].id"}
+        "regulatory_checks.[].id", "requirements.[].evidence_refs.[]", "requirements.[].id", "vendor_confirmations.[].id"}
 
     @classmethod
     def setUpClass(cls):
@@ -1433,8 +1441,93 @@ class MoneyUnitSumTests(unittest.TestCase):
         for unit in ("개 병원", "명", "대", "M/M", "개원", "병원", "", "M", "K", "MB", "Mbps", "명/월", "건/월", "백만", "개월", "%"):
             with self.subTest(unit=unit):
                 self.assertEqual(pg.money_unit(unit), "")
-        self.assertEqual(self.failures("명", 1000, [500, 496]), [])       # 0.4%: inside the documented 0.5%
-        self.assertTrue(self.failures("명", 1000, [500, 490]))            # 1%: outside
+        self.assertTrue(self.failures("명", 1000, [500, 496]))            # 0.4% of a count is four persons, not rounding
+        self.assertTrue(self.failures("명", 1000, [500, 490]))
+
+
+class CountAndSourceTests(unittest.TestCase):
+    """The last places where a wrong value passed: a count was allowed 0.5% (fifty persons in ten thousand), one component
+    could differ from its total by a rounding step, an optional field could say "없음", and a requirement approved while
+    its own support cell said "확인필요" was accepted."""
+
+    def sums(self, unit, total, parts, **extra):
+        ids = [f"P{i}" for i in range(len(parts))]
+        numbers = [{"id": "N1", "label": "합계", "value": total, "unit": unit, "components": ids, **extra}]
+        numbers += [{"id": pid, "label": "구성", "value": value, "unit": unit} for pid, value in zip(ids, parts)]
+        return pg.check_numbers(numbers)
+
+    def test_a_count_is_not_allowed_half_a_percent(self):
+        for unit, total, parts in (("명", 10000, [5000, 4960]), ("대", 2000, [1000, 990]), ("M/M", 120, [60, 58]),
+                                   ("", 10000, [5000, 4960])):
+            with self.subTest(unit=unit, total=total):
+                self.assertTrue(any("components sum" in f for f in self.sums(unit, total, parts)))
+
+    def test_rounding_of_the_last_written_place_still_passes(self):
+        for unit, total, parts in (("명", 10, [3.3, 3.3, 3.4]), ("%", 100, [33.3, 33.3, 33.3]), ("명", 10000, [5000, 5000]),
+                                   ("시간", 10.1, [5.0, 5.1])):
+            with self.subTest(unit=unit, total=total):
+                self.assertEqual(self.sums(unit, total, parts), [])
+
+    def test_an_entry_that_sets_its_own_tolerance_keeps_it(self):
+        self.assertEqual(self.sums("명", 10000, [5000, 4960], tolerance=0.01), [])
+        self.assertTrue(self.sums("명", 10000, [5000, 4800], tolerance=0.01))
+
+    def test_one_component_cannot_differ_from_its_total(self):
+        for unit, total, parts in (("억원", 3.7, [3.8]), ("백만원", 3701, [3700]), ("명", 101, [100]), ("명", 1000, [996])):
+            with self.subTest(unit=unit, total=total):
+                self.assertTrue(any("components sum" in f for f in self.sums(unit, total, parts)))
+        self.assertEqual(self.sums("억원", 3.7, [3.7]), [])
+
+    def test_an_owner_requirement_or_source_that_is_written_must_name_something(self):
+        for junk in ("없음", "none", "TBD", "확인 예정", "", None, "  "):
+            data = ready_audit()
+            data["regulatory_checks"][0]["owner"] = junk
+            data["numbers"][0]["source"] = junk
+            failures = pg.evaluate(data)
+            with self.subTest(junk=junk):
+                self.assertTrue(any("regulatory check" in f and "owner that names nothing" in f for f in failures), failures)
+                self.assertTrue(any("source that names nothing" in f for f in failures), failures)
+            data = ready_audit()
+            data["regulatory_checks"][0]["requirement"] = junk
+            self.assertTrue(any("requirement that names nothing" in f for f in pg.evaluate(data)))
+
+    def test_an_owner_or_source_left_out_is_still_allowed(self):
+        data = ready_audit()
+        data["regulatory_checks"][0].pop("owner", None)
+        data["numbers"][0].pop("source", None)
+        self.assertEqual(pg.readiness(data, pg.evaluate(data))[1], 0)
+
+    def unconfirmed(self, **fields):
+        data = ready_audit()
+        data["requirements"][0].update(fields)
+        return [f for f in pg.evaluate(data) if "unconfirmed" in f]
+
+    def test_an_approved_requirement_whose_support_needs_confirmation_blocks(self):
+        for support in ("확인필요", "TBD", "?", "검토", "확인필요 (제조사 회신 대기)", "tbd"):
+            with self.subTest(support=support):
+                self.assertTrue(self.unconfirmed(support=support, fit="STRONG"))
+        for compliance in ("needs-confirmation", "needs_confirmation", "Needs Confirmation"):
+            with self.subTest(compliance=compliance):
+                self.assertTrue(self.unconfirmed(support="O", compliance=compliance))
+
+    def test_a_buyer_exception_does_not_clear_an_unconfirmed_support(self):
+        granted = {"granted_by": "발주처 담당 김OO", "evidence": ["질의회신 2026-05-02 No.4"]}
+        self.assertTrue(self.unconfirmed(support="확인필요", exception=granted))
+
+    def test_a_confirmed_support_is_not_blocked_as_unconfirmed(self):
+        for support in ("O", "부분", "조건부", "N/A", "O (확인필요 항목 없음)"):
+            with self.subTest(support=support):
+                self.assertEqual(self.unconfirmed(support=support, fit="STRONG"), [])
+
+    def test_the_message_names_the_word_in_a_remark_that_reads_as_no(self):
+        data = ready_audit()
+        data["requirements"][0].update(support="O (미지원 기능 없음)", fit="STRONG")
+        failures = [f for f in pg.evaluate(data) if "approved but not met" in f]
+        self.assertTrue(failures)
+        self.assertIn("미지원", failures[0])
+        self.assertIn("write the code alone", failures[0])
+        data["requirements"][0].update(support="X", fit="GAP")
+        self.assertNotIn("write the code alone", [f for f in pg.evaluate(data) if "approved but not met" in f][0])
 
 
 if __name__ == "__main__":
