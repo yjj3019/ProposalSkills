@@ -3,7 +3,7 @@
 Versions describe the local candidate in `plugin.json`; a version here does not imply a GitHub release or an
 official-directory publication (see `references/marketplace-management.md`).
 
-## Unreleased
+## 1.4.0 (2026-12-01)
 
 Added
 - `test_python_floor.py` reads every tracked Python file as Python 3.10 and fails on a standard-library name added in 3.11 or
